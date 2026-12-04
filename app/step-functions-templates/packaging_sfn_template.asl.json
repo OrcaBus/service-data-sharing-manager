@@ -18,7 +18,7 @@
         "dynamoDbFastqGIValue": "{% $states.input.jobId & '__fastq' %}",
         "dynamoDbWorkflowGIValue": "{% $states.input.jobId & '__workflow' %}",
         "dynamoDbFileGIValue": "{% $states.input.jobId & '__file' %}",
-        "useWorkflowFilters": "{% $states.input.packageQuery.useWorkflowFilters ? true : false %}",
+        "workflowFilters": "{% $states.input.packageQuery.workflowFilters ? $states.input.packageQuery.workflowFilters : {} %}",
         "primaryDataPathPrefix": "{% $states.input.packageQuery.primaryDataPathPrefix ? $states.input.packageQuery.primaryDataPathPrefix : '/' %}",
         "secondaryAnalysisPathPrefix": "{% $states.input.packageQuery.secondaryAnalysisPathPrefix ? $states.input.packageQuery.secondaryAnalysisPathPrefix : '/' %}"
       }
@@ -797,8 +797,7 @@
                       "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
                       "packagingJobIdIter": "{% $states.input.BatchInput.packagingJobIdIter %}",
                       "dynamoDbWorkflowGIValueIter": "{% $states.input.BatchInput.dynamoDbWorkflowGIValueIter %}",
-                      "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}",
-                      "useWorkflowFiltersIter": "{% $states.input.BatchInput.useWorkflowFiltersIter %}"
+                      "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}"
                     }
                   },
                   "For each portal run id": {
@@ -827,8 +826,7 @@
                           "Arguments": {
                             "FunctionName": "${__get_workflow_from_portal_run_id_lambda_function_arn__}",
                             "Payload": {
-                              "portalRunId": "{% $portalRunIdIter %}",
-                              "useWorkflowFilters": "{% $useWorkflowFiltersIter %}"
+                              "portalRunId": "{% $portalRunIdIter %}"
                             }
                           },
                           "Retry": [
@@ -891,8 +889,7 @@
                   "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
                   "packagingJobIdIter": "{% $packagingJobId %}",
                   "dynamoDbWorkflowGIValueIter": "{% $dynamoDbWorkflowGIValue %}",
-                  "totalItemLengthIter": "{% $count($portalRunIdListFiltered) %}",
-                  "useWorkflowFiltersIter": "{% $useWorkflowFilters %}"
+                  "totalItemLengthIter": "{% $count($portalRunIdListFiltered) %}"
                 }
               },
               "Output": {},
@@ -930,7 +927,8 @@
                   "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
                   "dynamoDbFileGIValueIter": "{% $dynamoDbFileGIValue %}",
                   "totalItemLengthIter": "{% $count($states.input.workflowRunIds) %}",
-                  "secondaryAnalysisPathPrefixIter": "{% $secondaryAnalysisPathPrefix %}"
+                  "secondaryAnalysisPathPrefixIter": "{% $secondaryAnalysisPathPrefix %}",
+                  "workflowFiltersIter": "{% $workflowFilters %}"
                 }
               },
               "ItemProcessor": {
@@ -948,7 +946,8 @@
                       "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
                       "dynamoDbFileGIValueIter": "{% $states.input.BatchInput.dynamoDbFileGIValueIter %}",
                       "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}",
-                      "secondaryAnalysisPathPrefixIter": "{% $states.input.BatchInput.secondaryAnalysisPathPrefixIter %}"
+                      "secondaryAnalysisPathPrefixIter": "{% $states.input.BatchInput.secondaryAnalysisPathPrefixIter %}",
+                      "workflowFiltersIter": "{% $states.input.BatchInput.workflowFiltersIter %}"
                     }
                   },
                   "For each workflow item": {
@@ -997,7 +996,8 @@
                           "Arguments": {
                             "FunctionName": "${__get_files_list_from_portal_run_id_lambda_function_arn__}",
                             "Payload": {
-                              "workflowRunObject": "{% $workflowRunObjectIter %}"
+                              "workflowRunObject": "{% $workflowRunObjectIter %}",
+                              "workflowFilters": "{% $workflowFiltersIter %}"
                             }
                           },
                           "Retry": [
