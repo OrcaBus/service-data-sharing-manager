@@ -21,71 +21,17 @@ if typing.TYPE_CHECKING:
 
 import re
 
-REGEX_FILES_BY_WORKFLOW_NAME = {
-    "umccrise": [
-        # Top level reports
-        re.compile(r"multiqc_report\.html$"),
-        re.compile(r"somatic\.pcgr\.html$"),
-        re.compile(r"normal\.cpsr\.html$"),
-        re.compile(r"cancer_report\.html$"),
-        # Small variants
-        re.compile(r"germline\.predispose_genes\.vcf\.gz$"),
-        re.compile(r"germline\.predispose_genes\.vcf\.gz\.tbi$"),
-        re.compile(r"somatic-PASS\.vcf\.gz$"),
-        re.compile(r"somatic-PASS\.vcf\.gz\.tbi$"),
-        re.compile(r"somatic\.pcgr\.snvs_indels\.tiers\.tsv$"),
-        # Structural variants
-        re.compile(r"manta\.tsv$"),
-        re.compile(r"manta\.vcf\.gz$"),
-        re.compile(r"manta\.vcf\.gz.tbi$"),
-        # Purple files
-        re.compile(r"purple\.cnv\.gene\.tsv$"),
-        re.compile(r"purple\.cnv\.somatic\.tsv$"),
-        # Amber files
-        re.compile(r"\.amber\.baf\.pcf"),
-        re.compile(r"\.amber\.baf\.tsv"),
-        re.compile(r"\.amber\.baf\.vcf\.gz"),
-        re.compile(r"\.amber\.baf\.vcf\.gz\.tbi"),
-        re.compile(r"\.amber\.contamination\.tsv"),
-        re.compile(r"\.amber\.contamination\.vcf\.gz"),
-        re.compile(r"\.amber\.contamination\.vcf\.gz\.tbi"),
-        re.compile(r"\.amber\.qc"),
-        re.compile(r"amber.version"),
-        # Cobalt files
-        re.compile(r"\.cobalt\.gc\.median\.tsv"),
-        re.compile(r"\.cobalt\.ratio\.median\.tsv"),
-        re.compile(r"\.cobalt\.ratio\.pcf"),
-        re.compile(r"\.chr\.len"),
-        re.compile(r"\.cobalt\.gc\.median\.tsv"),
-        re.compile(r"\.cobalt\.ratio\.pcf"),
-        re.compile(r"\.cobalt\.ratio\.tsv"),
-        re.compile(r"cobalt\.version"),
-        # Signature
-        re.compile(r"-indel\.tsv\.gz"),
-        re.compile(r"-snv_2015\.tsv\.gz"),
-        re.compile(r"-snv_2020\.tsv\.gz"),
-    ],
-    "tumor-normal": [
-        re.compile(r"tumor\.bam$"),
-        re.compile(r"tumor\.bam\.bai$"),
-        re.compile(r"tumor\.bam\.md5sum$"),
-        re.compile(r"normal\.bam$"),
-        re.compile(r"normal\.bam\.bai$"),
-        re.compile(r"normal\.bam\.md5sum$"),
-    ],
-    "wts": [
-        re.compile(r".bam$"),
-        re.compile(r".bam.bai$"),
-        re.compile(r".bam.md5sum$"),
-        re.compile(r"fusion_candidates.final$"),
-        re.compile(r"quant.genes.sf$"),
-        re.compile(r"quant.sf")
-    ]
-}
 
-# Add in legacy workflow names that are equivalent to current ones
-REGEX_FILES_BY_WORKFLOW_NAME["wgs_tumor_normal"] = REGEX_FILES_BY_WORKFLOW_NAME["tumor-normal"]
-REGEX_FILES_BY_WORKFLOW_NAME["wts_tumor_only"] = REGEX_FILES_BY_WORKFLOW_NAME["wts"]
+def get_regex_list_from_extensions(extensions: List[str]) -> List[typing.Pattern]:
+    """
+    Convert file extensions (without the leading dot, e.g. 'vcf.gz')
+    into compiled regexes that match the end of an s3 key.
+    """
+    return [
+        re.compile(rf"\.{re.escape(extension_iter_.lstrip('.'))}$", re.IGNORECASE)
+        for extension_iter_ in extensions
+    ]
+
 
 
 def handler(event: Dict, context: Any) -> Dict[str, List[str]]:
@@ -102,24 +48,23 @@ def handler(event: Dict, context: Any) -> Dict[str, List[str]]:
     # Get the portal run id from the workflow object
     portal_run_id = workflow_object['portalRunId']
 
-    use_workflow_filters = event.get('useWorkflowFilters', True)
+    # Filters are keyed by the exact workflow name, workflows without an entry are not filtered
+    workflow_filters: Dict[str, Dict[str, List[str]]] = event.get('workflowFilters') or {}
 
     file_obj_list = list_files_from_portal_run_id(
         portal_run_id=portal_run_id,
     )
 
-    # Filter files by workflow type
-    if (
-            use_workflow_filters and
-            workflow_object['workflowName'] in REGEX_FILES_BY_WORKFLOW_NAME
-    ):
-        file_object_list_filtered = []
-        for file_object_iter_ in file_obj_list:
-            for regex_iter_ in REGEX_FILES_BY_WORKFLOW_NAME[workflow_object['workflowName']]:
-                if regex_iter_.search(file_object_iter_['key']):
-                    file_object_list_filtered.append(file_object_iter_)
-                    # File object is a match no need to check other regexes
-                    break
+    # Filter files by workflow name
+    if workflow_object['workflowName'] in workflow_filters:
+        regex_list = get_regex_list_from_extensions(
+            workflow_filters[workflow_object['workflowName']]['extensions']
+        )
+        file_object_list_filtered = [
+            file_object_iter_
+            for file_object_iter_ in file_obj_list
+            if any(regex_iter_.search(file_object_iter_['key']) for regex_iter_ in regex_list)
+        ]
     else:
         file_object_list_filtered = file_obj_list
 
