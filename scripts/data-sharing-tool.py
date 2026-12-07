@@ -391,11 +391,11 @@ def generate_package(
         primary_data_path_prefix: PrimaryDataPathPrefixType = "fastq",
         secondary_analysis_path_prefix: SecondaryAnalysisPathPrefixType = "secondary-analysis",
 ) -> str:
-    """
+    r"""
     Given a package name, the manifest for the LIMS and an optional workflow manifest,
     generate and launch a package request.
     :param defrost_archived_fastqs:
-    :param workflow_filters: Extensions to keep per workflow name, i.e {"dragen-wgts-dna": {"extensions": ["vcf.gz"]}}
+    :param workflow_filters: Regexes to keep per workflow name, i.e {"dragen-wgts-dna": {"regex": ["\\.vcf\\.gz$"]}}
     :param exclude_primary_data:
     :param package_name:
     :param lims_manifest:
@@ -471,7 +471,7 @@ class Command:
 
 
 class GeneratePackageSubCommand(Command):
-    """
+    r"""
     Usage:
         data-sharing-tool generate-package --help
         data-sharing-tool generate-package (--package-name=<package_name>)
@@ -501,8 +501,9 @@ class GeneratePackageSubCommand(Command):
       --exclude-primary-data                                               Exclude fastq files from the package
                                                                            Only applicable if --workflow-manifest-csv is provided
       --defrost-archived-fastqs                                            defrost archive fastqs if fastqs are in archive
-      --workflow-filters-json=<workflow_filters_json_path>                 JSON file with the file extensions to keep for each workflow name, i.e
-                                                                           {"dragen-wgts-dna": {"extensions": ["vcf.gz", "vcf.gz.tbi"]}}
+      --workflow-filters-json=<workflow_filters_json_path>                 JSON file with the regexes to keep for each workflow name, i.e
+                                                                           {"dragen-wgts-dna": {"regex": ["\\.vcf\\.gz$", "\\.vcf\\.gz\\.tbi$"]}}
+                                                                           A file is kept if its s3 key matches any regex (re.search).
                                                                            Workflows not listed in the file are not filtered.
       --primary-data-path-prefix=<primary_data_path_prefix>                Path prefix for primary data, defaults to 'fastq'
       --secondary-analysis-path-prefix=<secondary_analysis_path_prefix>    Path prefix for secondary analysis, defaults to 'secondary-analysis'
