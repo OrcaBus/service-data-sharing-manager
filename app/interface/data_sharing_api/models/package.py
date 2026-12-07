@@ -4,6 +4,7 @@
 Job model, used to for job management
 """
 # Standard imports
+import re
 import typing
 from typing import List, Dict, TypedDict, Self
 from os import environ
@@ -29,24 +30,25 @@ from ..globals import PACKAGE_CONTEXT_PREFIX
 
 class WorkflowFilter(BaseModel):
     """
-    File filter for a single workflow, only files whose key ends with one of the extensions are kept
-    Extensions are written without the leading dot, i.e 'vcf.gz'
+    File filter for a single workflow, only files whose s3 key matches (re.search) one of the regexes are kept
+    i.e r"\\.vcf\\.gz$"
     """
-    extensions: List[str] = Field(min_length=1)
+    regex: List[str] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def validate_extensions(self) -> Self:
-        for extension_iter_ in self.extensions:
-            if not extension_iter_.strip() or extension_iter_ != extension_iter_.strip() or extension_iter_.startswith("."):
-                raise ValueError(
-                    f"Invalid extension '{extension_iter_}'. "
-                    "Extensions must be non-empty, have no whitespace and no leading dot, i.e 'vcf.gz'"
-                )
+    def validate_regex(self) -> Self:
+        for regex_iter_ in self.regex:
+            if not regex_iter_:
+                raise ValueError("Regex patterns must not be empty, an empty pattern matches every file")
+            try:
+                re.compile(regex_iter_)
+            except re.error as e:
+                raise ValueError(f"Invalid regex '{regex_iter_}': {e}")
         return self
 
 
 class WorkflowFilterDict(TypedDict):
-    extensions: List[str]
+    regex: List[str]
 
 
 class PackageRequestBase(BaseModel):
