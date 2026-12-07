@@ -212,6 +212,111 @@ This will generate a package and print the package to the console like so:
 Generating package 'pkg.123456789'...
 ```
 
+### Filtering secondary analysis files
+
+By default, all files of each workflow run are added to the package.
+To keep only some of the files of a workflow, pass a workflow filters JSON file with `--workflow-filters-json`.
+
+The JSON is keyed by the exact workflow name.
+Each entry has a list of regexes, a file is kept if its full S3 key matches (`re.search`) any of them.
+Workflows that are not in the JSON are not filtered.
+
+> Remember to escape backslashes in JSON, i.e `\.vcf\.gz$` is written as `"\\.vcf\\.gz$"`.
+
+For example, to share only the VCF files (and their indexes) of two workflows, save the following as `workflow_filters.json`:
+
+```json
+{
+  "wgs_tumor_normal": { "regex": ["\\.vcf\\.gz$", "\\.vcf\\.gz\\.tbi$"] },
+  "dragen-wgts-dna": { "regex": ["\\.vcf\\.gz$", "\\.vcf\\.gz\\.tbi$"] }
+}
+```
+
+and then run
+
+```bash
+data-sharing-tool generate-package \
+  --package-name 'my-package' \
+  --lims-manifest-csv lims_manifest.csv \
+  --workflow-manifest-csv workflow_manifest.csv \
+  --workflow-filters-json workflow_filters.json \
+  --wait
+```
+
+Invalid filters (an empty regex list, a regex that does not compile) are rejected when the package is requested.
+
+#### Previous built-in filters
+
+Previous versions of the service always applied built-in filters to `umccrise`, `tumor-normal` and `wts`
+These are no longer applied automatically, use the filters below to get the same files.
+
+<details>
+<summary>Built-in filters used before <code>--workflow-filters-json</code></summary>
+
+```json
+{
+  "umccrise": {
+    "regex": [
+      "multiqc_report\\.html$",
+      "somatic\\.pcgr\\.html$",
+      "normal\\.cpsr\\.html$",
+      "cancer_report\\.html$",
+      "germline\\.predispose_genes\\.vcf\\.gz$",
+      "germline\\.predispose_genes\\.vcf\\.gz\\.tbi$",
+      "somatic-PASS\\.vcf\\.gz$",
+      "somatic-PASS\\.vcf\\.gz\\.tbi$",
+      "somatic\\.pcgr\\.snvs_indels\\.tiers\\.tsv$",
+      "manta\\.tsv$",
+      "manta\\.vcf\\.gz$",
+      "manta\\.vcf\\.gz\\.tbi$",
+      "purple\\.cnv\\.gene\\.tsv$",
+      "purple\\.cnv\\.somatic\\.tsv$",
+      "\\.amber\\.baf\\.pcf",
+      "\\.amber\\.baf\\.tsv",
+      "\\.amber\\.baf\\.vcf\\.gz",
+      "\\.amber\\.baf\\.vcf\\.gz\\.tbi",
+      "\\.amber\\.contamination\\.tsv",
+      "\\.amber\\.contamination\\.vcf\\.gz",
+      "\\.amber\\.contamination\\.vcf\\.gz\\.tbi",
+      "\\.amber\\.qc",
+      "amber\\.version",
+      "\\.cobalt\\.gc\\.median\\.tsv",
+      "\\.cobalt\\.ratio\\.median\\.tsv",
+      "\\.cobalt\\.ratio\\.pcf",
+      "\\.chr\\.len",
+      "\\.cobalt\\.ratio\\.tsv",
+      "cobalt\\.version",
+      "-indel\\.tsv\\.gz",
+      "-snv_2015\\.tsv\\.gz",
+      "-snv_2020\\.tsv\\.gz"
+    ]
+  },
+  "tumor-normal": {
+    "regex": [
+      "tumor\\.bam$",
+      "tumor\\.bam\\.bai$",
+      "tumor\\.bam\\.md5sum$",
+      "normal\\.bam$",
+      "normal\\.bam\\.bai$",
+      "normal\\.bam\\.md5sum$"
+    ]
+  },
+  "wts": {
+    "regex": [
+      "\\.bam$",
+      "\\.bam\\.bai$",
+      "\\.bam\\.md5sum$",
+      "fusion_candidates\\.final$",
+      "quant\\.genes\\.sf$",
+      "quant\\.sf"
+    ]
+  }
+}
+```
+
+
+</details>
+
 ### Package validation
 
 Once the package has completed generating we can validate the package using the following command:
