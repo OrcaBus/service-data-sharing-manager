@@ -22,14 +22,13 @@ if typing.TYPE_CHECKING:
 import re
 
 
-def get_regex_list_from_extensions(extensions: List[str]) -> List[typing.Pattern]:
+def get_compiled_regex_list(regex_list: List[str]) -> List[typing.Pattern]:
     """
-    Convert file extensions (without the leading dot, e.g. 'vcf.gz')
-    into compiled regexes that match the end of an s3 key.
+    Compile the regex strings of a workflow filter, each is searched for in the s3 key
     """
     return [
-        re.compile(rf"\.{re.escape(extension_iter_.lstrip('.'))}$", re.IGNORECASE)
-        for extension_iter_ in extensions
+        re.compile(regex_iter_)
+        for regex_iter_ in regex_list
     ]
 
 
@@ -57,8 +56,8 @@ def handler(event: Dict, context: Any) -> Dict[str, List[str]]:
 
     # Filter files by workflow name
     if workflow_object['workflowName'] in workflow_filters:
-        regex_list = get_regex_list_from_extensions(
-            workflow_filters[workflow_object['workflowName']]['extensions']
+        regex_list = get_compiled_regex_list(
+            workflow_filters[workflow_object['workflowName']]['regex']
         )
         file_object_list_filtered = [
             file_object_iter_
