@@ -99,7 +99,7 @@ class PackageRequestDict(TypedDict):
     dataTypeList: List[str]
     portalRunIdList: Optional[List[str]]
     defrostArchivedFastqs: NotRequired[bool]
-    workflowFilters: NotRequired[Dict[str, Dict[str, List[str]]]]
+    workflowFilters: NotRequired[Dict[str, List[Dict[str, str]]]]
     primaryDataPathPrefix: NotRequired[PrimaryDataPathPrefixType]
     secondaryAnalysisPathPrefix: NotRequired[SecondaryAnalysisPathPrefixType]
 
@@ -387,7 +387,7 @@ def generate_package(
         workflow_manifest: Optional[DataFrame[WorkflowManifestDataFrame]] = None,
         exclude_primary_data: bool = False,
         defrost_archived_fastqs: bool = False,
-        workflow_filters: Optional[Dict[str, Dict[str, List[str]]]] = None,
+        workflow_filters: Optional[Dict[str, List[Dict[str, str]]]] = None,
         primary_data_path_prefix: PrimaryDataPathPrefixType = "fastq",
         secondary_analysis_path_prefix: SecondaryAnalysisPathPrefixType = "secondary-analysis",
 ) -> str:
@@ -395,7 +395,7 @@ def generate_package(
     Given a package name, the manifest for the LIMS and an optional workflow manifest,
     generate and launch a package request.
     :param defrost_archived_fastqs:
-    :param workflow_filters: Regexes to keep per workflow name, i.e {"dragen-wgts-dna": {"regex": ["\\.vcf\\.gz$"]}}
+    :param workflow_filters: Filters to keep per workflow name, i.e {"dragen-wgts-dna": [{"regex": "\\.vcf\\.gz$", "description": "VCF"}]}
     :param exclude_primary_data:
     :param package_name:
     :param lims_manifest:
@@ -501,9 +501,10 @@ class GeneratePackageSubCommand(Command):
       --exclude-primary-data                                               Exclude fastq files from the package
                                                                            Only applicable if --workflow-manifest-csv is provided
       --defrost-archived-fastqs                                            defrost archive fastqs if fastqs are in archive
-      --workflow-filters-json=<workflow_filters_json_path>                 JSON file with the regexes to keep for each workflow name, i.e
-                                                                           {"dragen-wgts-dna": {"regex": ["\\.vcf\\.gz$", "\\.vcf\\.gz\\.tbi$"]}}
+      --workflow-filters-json=<workflow_filters_json_path>                 JSON file with the filters to keep for each workflow name, i.e
+                                                                           {"dragen-wgts-dna": [{"regex": "\\.vcf\\.gz$", "description": "VCF"}]}
                                                                            A file is kept if its s3 key matches any regex (re.search).
+                                                                           The description is optional.
                                                                            Workflows not listed in the file are not filtered.
       --primary-data-path-prefix=<primary_data_path_prefix>                Path prefix for primary data, defaults to 'fastq'
       --secondary-analysis-path-prefix=<secondary_analysis_path_prefix>    Path prefix for secondary analysis, defaults to 'secondary-analysis'
