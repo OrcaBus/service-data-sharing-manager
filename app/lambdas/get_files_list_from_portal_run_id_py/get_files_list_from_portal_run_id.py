@@ -48,7 +48,7 @@ def handler(event: Dict, context: Any) -> Dict[str, List[str]]:
     portal_run_id = workflow_object['portalRunId']
 
     # Filters are keyed by the exact workflow name, workflows without an entry are not filtered
-    workflow_filters: Dict[str, Dict[str, List[str]]] = event.get('workflowFilters') or {}
+    workflow_filters: Dict[str, List[Dict[str, str]]] = event.get('workflowFilters') or {}
 
     file_obj_list = list_files_from_portal_run_id(
         portal_run_id=portal_run_id,
@@ -56,9 +56,10 @@ def handler(event: Dict, context: Any) -> Dict[str, List[str]]:
 
     # Filter files by workflow name
     if workflow_object['workflowName'] in workflow_filters:
-        regex_list = get_compiled_regex_list(
-            workflow_filters[workflow_object['workflowName']]['regex']
-        )
+        regex_list = get_compiled_regex_list([
+            file_filter_iter_['regex']
+            for file_filter_iter_ in workflow_filters[workflow_object['workflowName']]
+        ])
         file_object_list_filtered = [
             file_object_iter_
             for file_object_iter_ in file_obj_list
