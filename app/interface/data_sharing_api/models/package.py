@@ -4,8 +4,9 @@
 Job model, used to for job management
 """
 # Standard imports
+import re
 import typing
-from typing import List, TypedDict, Self
+from typing import List, Dict, TypedDict, Self, Annotated, NotRequired
 from os import environ
 from typing import Optional, ClassVar
 from dyntastic import Dyntastic
@@ -27,6 +28,31 @@ from ..utils import (
 from ..globals import PACKAGE_CONTEXT_PREFIX
 
 
+class WorkflowFileFilter(BaseModel):
+    """
+    A single file filter for a workflow, a file is kept if its s3 key matches (re.search) the regex
+    i.e r"\\.vcf\\.gz$"
+    The optional description explains what the matching files are, it is shown in the report
+    """
+    regex: str
+    description: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_regex(self) -> Self:
+        if not self.regex:
+            raise ValueError("Regex patterns must not be empty, an empty pattern matches every file")
+        try:
+            re.compile(self.regex)
+        except re.error as e:
+            raise ValueError(f"Invalid regex '{self.regex}': {e}")
+        return self
+
+
+class WorkflowFileFilterDict(TypedDict):
+    regex: str
+    description: NotRequired[str]
+
+
 class PackageRequestBase(BaseModel):
     library_id_list: Optional[List[str]] = None
     subject_id_list: Optional[List[str]] = None
@@ -38,7 +64,7 @@ class PackageRequestBase(BaseModel):
     data_type_list: Optional[List[DataType]] = None
     secondary_analysis_type_list: Optional[List[SecondaryAnalysisDataType]] = None
     defrost_archived_fastqs: Optional[bool] = None
-    use_workflow_filters: Optional[bool] = True
+    workflow_filters: Optional[Dict[str, Annotated[List[WorkflowFileFilter], Field(min_length=1)]]] = None
     primary_data_path_prefix: Optional[PrimaryDataPathPrefixType] = "fastq"
     secondary_analysis_path_prefix: Optional[SecondaryAnalysisPathPrefixType] = "secondary-analysis"
 
@@ -109,7 +135,7 @@ class PackageRequestResponseDict(TypedDict):
     dataTypeList: Optional[List[DataType]]
     secondaryAnalysisTypeList: Optional[List[SecondaryAnalysisDataType]]
     defrostArchivedFastqs: Optional[bool]
-    useWorkflowFilters: Optional[bool]
+    workflowFilters: Optional[Dict[str, List[WorkflowFileFilterDict]]]
     primaryDataPathPrefix: Optional[PrimaryDataPathPrefixType]
     secondaryAnalysisPathPrefix: Optional[SecondaryAnalysisPathPrefixType]
 

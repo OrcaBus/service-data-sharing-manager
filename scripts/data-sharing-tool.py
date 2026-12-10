@@ -99,7 +99,7 @@ class PackageRequestDict(TypedDict):
     dataTypeList: List[str]
     portalRunIdList: Optional[List[str]]
     defrostArchivedFastqs: NotRequired[bool]
-    useWorkflowFilters: NotRequired[bool]
+    workflowFilters: NotRequired[Dict[str, List[Dict[str, str]]]]
     primaryDataPathPrefix: NotRequired[PrimaryDataPathPrefixType]
     secondaryAnalysisPathPrefix: NotRequired[SecondaryAnalysisPathPrefixType]
 
@@ -387,15 +387,15 @@ def generate_package(
         workflow_manifest: Optional[DataFrame[WorkflowManifestDataFrame]] = None,
         exclude_primary_data: bool = False,
         defrost_archived_fastqs: bool = False,
-        use_workflow_filters: bool = True,
+        workflow_filters: Optional[Dict[str, List[Dict[str, str]]]] = None,
         primary_data_path_prefix: PrimaryDataPathPrefixType = "fastq",
         secondary_analysis_path_prefix: SecondaryAnalysisPathPrefixType = "secondary-analysis",
 ) -> str:
-    """
+    r"""
     Given a package name, the manifest for the LIMS and an optional workflow manifest,
     generate and launch a package request.
     :param defrost_archived_fastqs:
-    :param use_workflow_filters:
+    :param workflow_filters: Filters to keep per workflow name, i.e {"dragen-wgts-dna": [{"regex": "\\.vcf\\.gz$", "description": "VCF"}]}
     :param exclude_primary_data:
     :param package_name:
     :param lims_manifest:
@@ -441,7 +441,7 @@ def generate_package(
         "instrumentRunIdList": instrument_run_ids,
         "portalRunIdList": portal_run_ids,
         "defrostArchivedFastqs": True if defrost_archived_fastqs else False,
-        "useWorkflowFilters": use_workflow_filters,
+        "workflowFilters": workflow_filters,
         "primaryDataPathPrefix": primary_data_path_prefix,
         "secondaryAnalysisPathPrefix": secondary_analysis_path_prefix,
     }
@@ -471,7 +471,7 @@ class Command:
 
 
 class GeneratePackageSubCommand(Command):
-    """
+    r"""
     Usage:
         data-sharing-tool generate-package --help
         data-sharing-tool generate-package (--package-name=<package_name>)
@@ -479,7 +479,7 @@ class GeneratePackageSubCommand(Command):
                                            [--workflow-manifest-csv=<workflow_manifest_csv_path>]
                                            [--exclude-primary-data]
                                            [--defrost-archived-fastqs]
-                                           [--no-use-workflow-file-filters]
+                                           [--workflow-filters-json=<workflow_filters_json_path>]
                                            [--primary-data-path-prefix=<primary_data_path_prefix>]
                                            [--secondary-analysis-path-prefix=<secondary_analysis_path_prefix>]
                                            [--wait]
@@ -501,7 +501,11 @@ class GeneratePackageSubCommand(Command):
       --exclude-primary-data                                               Exclude fastq files from the package
                                                                            Only applicable if --workflow-manifest-csv is provided
       --defrost-archived-fastqs                                            defrost archive fastqs if fastqs are in archive
-      --no-use-workflow-file-filters                                       Do not use the workflow specific file filters, this will include all files for secondary analyses
+      --workflow-filters-json=<workflow_filters_json_path>                 JSON file with the filters to keep for each workflow name, i.e
+                                                                           {"dragen-wgts-dna": [{"regex": "\\.vcf\\.gz$", "description": "VCF"}]}
+                                                                           A file is kept if its s3 key matches any regex (re.search).
+                                                                           The description is optional.
+                                                                           Workflows not listed in the file are not filtered.
       --primary-data-path-prefix=<primary_data_path_prefix>                Path prefix for primary data, defaults to 'fastq'
       --secondary-analysis-path-prefix=<secondary_analysis_path_prefix>    Path prefix for secondary analysis, defaults to 'secondary-analysis'
       --wait                                                               Wait for the package to be created before exiting
@@ -524,7 +528,7 @@ class GeneratePackageSubCommand(Command):
         self.workflow_manifest = self.cli_args['--workflow-manifest-csv']
         self.exclude_primary_data = self.cli_args['--exclude-primary-data']
         self.defrost_archived_fastqs = self.cli_args['--defrost-archived-fastqs']
-        self.no_use_workflow_file_filters = self.cli_args['--no-use-workflow-file-filters']
+        self.workflow_filters_json = self.cli_args['--workflow-filters-json']
         self.primary_data_path_prefix = self.cli_args['--primary-data-path-prefix']
         self.secondary_analysis_path_prefix = self.cli_args['--secondary-analysis-path-prefix']
         self.wait = self.cli_args['--wait']
@@ -541,6 +545,13 @@ class GeneratePackageSubCommand(Command):
                 f"Package name {self.package_name} contains invalid characters. Only alphanumeric characters are allowed."
             )
 
+        # Read in the workflow filters
+        self.workflow_filters = None
+        if self.workflow_filters_json is not None:
+            if not Path(self.workflow_filters_json).is_file():
+                raise FileNotFoundError(f"Workflow filters file {self.workflow_filters_json} does not exist")
+            with open(self.workflow_filters_json, 'r') as workflow_filters_file_h:
+                self.workflow_filters = json.load(workflow_filters_file_h)
         # Read in lims manifest as a dataframe
         self.lims_manifest = pd.read_csv(self.lims_manifest, header=0)
 
@@ -557,7 +568,7 @@ class GeneratePackageSubCommand(Command):
                     "workflow_manifest": self.workflow_manifest,
                     "exclude_primary_data": self.exclude_primary_data,
                     "defrost_archived_fastqs": self.defrost_archived_fastqs,
-                    "use_workflow_filters":  not self.no_use_workflow_file_filters,
+                    "workflow_filters": self.workflow_filters,
                     "primary_data_path_prefix": self.primary_data_path_prefix,
                     "secondary_analysis_path_prefix": self.secondary_analysis_path_prefix,
                 }.items()

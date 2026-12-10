@@ -212,6 +212,113 @@ This will generate a package and print the package to the console like so:
 Generating package 'pkg.123456789'...
 ```
 
+### Filtering secondary analysis files
+
+By default, all files of each workflow run are added to the package.
+To keep only some of the files of a workflow, pass a workflow filters JSON file with `--workflow-filters-json`.
+
+The JSON is keyed by the exact workflow name.
+Each entry is a list of filters. A filter has a `regex` and an optional `description`.
+A file is kept if its full S3 key matches (`re.search`) the `regex` of any filter of its workflow.
+The `description` says what the matching files are, it is not used for filtering.
+Workflows that are not in the JSON are not filtered.
+
+> Remember to escape backslashes in JSON, i.e `\.vcf\.gz$` is written as `"\\.vcf\\.gz$"`.
+
+For example, to share only the VCF files (and their indexes) of two workflows, save the following as `workflow_filters.json`:
+
+```json
+{
+  "wgs_tumor_normal": [
+    { "regex": "\\.vcf\\.gz$", "description": "Variant calls (VCF)" },
+    { "regex": "\\.vcf\\.gz\\.tbi$", "description": "Index of the variant calls" }
+  ],
+  "dragen-wgts-dna": [
+    { "regex": "\\.vcf\\.gz$", "description": "Variant calls (VCF)" },
+    { "regex": "\\.vcf\\.gz\\.tbi$", "description": "Index of the variant calls" }
+  ]
+}
+```
+
+and then run
+
+```bash
+data-sharing-tool generate-package \
+  --package-name 'my-package' \
+  --lims-manifest-csv lims_manifest.csv \
+  --workflow-manifest-csv workflow_manifest.csv \
+  --workflow-filters-json workflow_filters.json \
+  --wait
+```
+
+Invalid filters (an empty list of filters for a workflow, an empty `regex`, a `regex` that does not compile) are rejected when the package is requested.
+
+#### Previous built-in filters
+
+Previous versions of the service always applied built-in filters to `umccrise`, `tumor-normal` and `wts`
+These are no longer applied automatically, use the filters below to get the same files.
+
+<details>
+<summary>Built-in filters used before <code>--workflow-filters-json</code></summary>
+
+```json
+{
+  "umccrise": [
+    { "regex": "multiqc_report\\.html$" },
+    { "regex": "somatic\\.pcgr\\.html$" },
+    { "regex": "normal\\.cpsr\\.html$" },
+    { "regex": "cancer_report\\.html$" },
+    { "regex": "germline\\.predispose_genes\\.vcf\\.gz$" },
+    { "regex": "germline\\.predispose_genes\\.vcf\\.gz\\.tbi$" },
+    { "regex": "somatic-PASS\\.vcf\\.gz$" },
+    { "regex": "somatic-PASS\\.vcf\\.gz\\.tbi$" },
+    { "regex": "somatic\\.pcgr\\.snvs_indels\\.tiers\\.tsv$" },
+    { "regex": "manta\\.tsv$" },
+    { "regex": "manta\\.vcf\\.gz$" },
+    { "regex": "manta\\.vcf\\.gz\\.tbi$" },
+    { "regex": "purple\\.cnv\\.gene\\.tsv$" },
+    { "regex": "purple\\.cnv\\.somatic\\.tsv$" },
+    { "regex": "\\.amber\\.baf\\.pcf" },
+    { "regex": "\\.amber\\.baf\\.tsv" },
+    { "regex": "\\.amber\\.baf\\.vcf\\.gz" },
+    { "regex": "\\.amber\\.baf\\.vcf\\.gz\\.tbi" },
+    { "regex": "\\.amber\\.contamination\\.tsv" },
+    { "regex": "\\.amber\\.contamination\\.vcf\\.gz" },
+    { "regex": "\\.amber\\.contamination\\.vcf\\.gz\\.tbi" },
+    { "regex": "\\.amber\\.qc" },
+    { "regex": "amber\\.version" },
+    { "regex": "\\.cobalt\\.gc\\.median\\.tsv" },
+    { "regex": "\\.cobalt\\.ratio\\.median\\.tsv" },
+    { "regex": "\\.cobalt\\.ratio\\.pcf" },
+    { "regex": "\\.chr\\.len" },
+    { "regex": "\\.cobalt\\.ratio\\.tsv" },
+    { "regex": "cobalt\\.version" },
+    { "regex": "-indel\\.tsv\\.gz" },
+    { "regex": "-snv_2015\\.tsv\\.gz" },
+    { "regex": "-snv_2020\\.tsv\\.gz" }
+  ],
+  "tumor-normal": [
+    { "regex": "tumor\\.bam$" },
+    { "regex": "tumor\\.bam\\.bai$" },
+    { "regex": "tumor\\.bam\\.md5sum$" },
+    { "regex": "normal\\.bam$" },
+    { "regex": "normal\\.bam\\.bai$" },
+    { "regex": "normal\\.bam\\.md5sum$" }
+  ],
+  "wts": [
+    { "regex": "\\.bam$" },
+    { "regex": "\\.bam\\.bai$" },
+    { "regex": "\\.bam\\.md5sum$" },
+    { "regex": "fusion_candidates\\.final$" },
+    { "regex": "quant\\.genes\\.sf$" },
+    { "regex": "quant\\.sf" }
+  ]
+}
+```
+
+
+</details>
+
 ### Package validation
 
 Once the package has completed generating we can validate the package using the following command:
