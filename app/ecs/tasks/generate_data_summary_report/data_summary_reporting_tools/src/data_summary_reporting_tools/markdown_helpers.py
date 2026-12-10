@@ -48,7 +48,7 @@ def write_rmarkdown_top_level_header(
           html_document:
             toc: true
             toc_depth: 3
-            toc_float: true
+            toc_float: false
         date: "__PACKAGING_DATE__"
         ---
 
@@ -59,6 +59,39 @@ def write_rmarkdown_top_level_header(
         suppressMessages(library(tidyverse))
         library(DT)
         ```
+        <style>
+        /* Horizontal navigation fixed to the top, built from the table of contents */
+        #TOC {
+          position: fixed; top: 0; left: 0; z-index: 1000;
+          width: 100%; max-width: none; margin: 0; padding: 0;
+          background: #fff; border-bottom: 1px solid #ddd;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        /* Bottom space lets the last section scroll to the top when selected in the bar */
+        body { padding-top: 50px; padding-bottom: 40vh; }
+        /* Keep section headings visible below the fixed bar when jumping to them */
+        .section { scroll-margin-top: 60px; }
+        #TOC > ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+        #TOC > ul > li { margin: 0; }
+        #TOC ul ul { display: none; }
+        #TOC a { display: block; padding: 8px 16px; color: #337ab7; text-decoration: none; border-radius: 0; }
+        #TOC a:hover { background: #eee; }
+        #TOC a.toc-active { background: #337ab7; color: #fff; }
+        </style>
+        <script>
+        // Highlight the TOC entry of the section currently in view
+        document.addEventListener('DOMContentLoaded', function () {
+          var links = Array.from(document.querySelectorAll('#TOC > ul > li > a'));
+          var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+          function update() {
+            var current = 0;
+            targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top <= 80) current = i; });
+            links.forEach(function (a, i) { a.classList.toggle('toc-active', i === current); });
+          }
+          window.addEventListener('scroll', update, { passive: true });
+          update();
+        });
+        </script>
 
         """
     ).replace(
