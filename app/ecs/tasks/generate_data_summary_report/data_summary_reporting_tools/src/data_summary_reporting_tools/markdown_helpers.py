@@ -66,15 +66,12 @@ def write_rmarkdown_top_level_header(
         /* Report header card: package name, id, total size and date */
         .report-header {
           margin: 10px 0 25px 0; padding: 22px 26px;
-          border: 1px solid #e3e8ee; border-left: 5px solid #337ab7; border-radius: 6px;
-          background: linear-gradient(135deg, #f7fafd 0%, #ffffff 60%);
+          border: 1px solid #e3e8ee; border-radius: 6px;
+          background: #fff;
         }
         .report-header h1.report-title { margin: 0 0 16px 0; font-size: 30px; font-weight: 600; color: #1f2d3d; }
-        .report-header .report-meta { display: flex; flex-wrap: wrap; gap: 12px; }
-        .report-header .meta-item {
-          display: flex; align-items: center; gap: 10px;
-          padding: 8px 14px; background: #fff; border: 1px solid #e3e8ee; border-radius: 6px;
-        }
+        .report-header .report-meta { display: flex; flex-wrap: wrap; gap: 32px; }
+        .report-header .meta-item { display: flex; align-items: center; gap: 10px; }
         .report-header .meta-item .glyphicon { font-size: 18px; color: #337ab7; }
         .report-header .meta-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #6c7a89; }
         .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
