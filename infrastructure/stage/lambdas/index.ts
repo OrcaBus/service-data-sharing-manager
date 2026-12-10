@@ -49,6 +49,16 @@ function buildLambdaFunction(scope: Construct, props: LambdaProps): LambdaObject
     ...(lambdaRequirements.needsHigherMemory ? { memorySize: 1024 } : {}),
   });
 
+  NagSuppressions.addResourceSuppressions(
+    lambdaObject,
+    [
+      {
+        id: 'AwsSolutions-L1',
+        reason: 'Lambdas run on Python 3.14 and are not yet configured to use Python 3.15',
+      },
+    ],
+    true
+  );
   if (lambdaRequirements.needsDataSharingToolsLayer) {
     lambdaObject.addLayers(props.dataSharingToolsLayer);
   }
