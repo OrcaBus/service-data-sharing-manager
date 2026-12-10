@@ -77,10 +77,10 @@ def write_rmarkdown_top_level_header(
         .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
         .report-header .meta-value.mono { font-family: Menlo, Consolas, monospace; font-weight: 500; }
         .report-header .meta-sub { font-size: 12px; color: #6c7a89; }
-        /* Secondary files: collapsible filters table */
-        .filters-dropdown { margin: 6px 0 20px 0; }
-        .filters-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
-        .filters-dropdown summary:hover { text-decoration: underline; }
+        /* Collapsible blocks below section headers (filters table, ORA decompression) */
+        .report-dropdown { margin: 6px 0 20px 0; }
+        .report-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
+        .report-dropdown summary:hover { text-decoration: underline; }
         .filters-table { width: auto; margin: 8px 0 0 0; font-size: 13px; }
         /* Horizontal navigation fixed to the top, built from the table of contents */
         #TOC {
@@ -234,11 +234,9 @@ def has_archived_files(*summary_dfs: Optional[pd.DataFrame]) -> bool:
     return False
 
 
-def write_ora_decompression_section(
-        doc: Document
-):
+def get_ora_decompression_dropdown() -> str:
     """
-    Write a section explaining how to decompress ORA-compressed FASTQ files.
+    Collapsible block (shown under the FASTQs header) explaining how to decompress ORA-compressed FASTQ files.
 
     ORA files can be streamed directly into the UMCCR orad docker container,
     which decompresses them back to raw FASTQ without writing intermediate files
@@ -246,18 +244,15 @@ def write_ora_decompression_section(
     variant, plus how to save the decompressed output.
 
     Only added to the report when the package contains ORA-compressed files.
+    Blank lines around the markdown let pandoc render it inside the html <details> block.
 
-    :param doc: The snakemd document to write to
     :return:
     """
-    write_rmarkdown_header(
-        doc,
-        section_level=SECTION_LEVEL,
-        title="Decompressing ORA files",
-        add_tabset=False
-    )
-    doc.add_raw(dedent(
+    return dedent(
         """
+        <details class="report-dropdown">
+        <summary>Decompressing ORA files</summary>
+
         This package contains ORA-compressed FASTQ files (`.fastq.ora`). Decompress
         them by streaming through the UMCCR `orad` docker image (multi-arch, reference
         data bundled) &mdash; no local install required:
@@ -293,9 +288,10 @@ def write_ora_decompression_section(
 
         Swap the trailing `| head` for `| gzip > R1_001.fastq.gz` to save the full
         decompressed output.
+
+        </details>
         """
-    ))
-    doc.add_raw("\n")
+    )
 
 
 def write_rmarkdown_header(
@@ -678,7 +674,11 @@ def add_fastqs_section(
         summary_df=fastq_df,
         section_name="fastq",
         hidden_columns=hidden_fastq_columns,
-        intro_text=get_total_size_text("Total FASTQs size", fastq_df["File Size (bytes)"].sum()),
+        intro_text="\n\n".join(
+            [get_total_size_text("Total FASTQs size", fastq_df["File Size (bytes)"].sum())]
+            # Collapsible ORA decompression instructions if the package contains ORA files
+            + ([get_ora_decompression_dropdown()] if (fastq_df['Compression Format'] == 'ORA').any() else [])
+        ),
         # Sort the human-readable 'File Size' column by its underlying byte count
         sort_by_column_map={"File Size": "File Size (bytes)"}
     )
@@ -984,7 +984,7 @@ def get_secondary_files_intro_text(
         # No indentation in the html block, otherwise pandoc renders it as a code block
         # Collapsed by default, clicking 'Filters applied' expands the table
         blocks.append("\n".join([
-            '<details class="filters-dropdown">',
+            '<details class="report-dropdown">',
             f"<summary>Filters applied ({len(rows)})</summary>",
             '<table class="table table-condensed filters-table">',
             "<thead><tr><th>Workflow</th><th>Description</th><th>Regex</th></tr></thead>",
@@ -1075,11 +1075,8 @@ def generate_data_summary_report_template(job_id: str) -> None:
 
     if fastq_summary_df is not None:
         # Add fastqs section to document
+        # (includes the collapsible ORA decompression instructions if the package contains ORA files)
         add_fastqs_section(doc, fastq_summary_df)
-
-        # Add the ORA decompression section if the package contains ORA files
-        if (fastq_summary_df['Compression Format'] == 'ORA').any():
-            write_ora_decompression_section(doc)
 
     if analyses_summary_df is not None:
         # Add analyses section to document
