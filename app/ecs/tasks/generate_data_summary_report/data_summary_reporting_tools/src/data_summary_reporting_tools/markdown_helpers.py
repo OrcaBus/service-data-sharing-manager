@@ -69,6 +69,8 @@ def write_rmarkdown_top_level_header(
         }
         /* Bottom space lets the last section scroll to the top when selected in the bar */
         body { padding-top: 50px; padding-bottom: 40vh; }
+        /* Use most of the window width so tables have room (rmarkdown default is 940px) */
+        .main-container { max-width: 1400px; }
         /* Keep section headings visible below the fixed bar when jumping to them */
         .section { scroll-margin-top: 60px; }
         #TOC > ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
