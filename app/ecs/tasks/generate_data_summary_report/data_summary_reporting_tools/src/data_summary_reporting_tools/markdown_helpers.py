@@ -1,10 +1,11 @@
 # Imports
 from datetime import datetime
 import html
+import json
 from os import environ
 from pathlib import Path
 from textwrap import dedent
-from typing import Optional, List, Union
+from typing import Optional, List, Union, Dict
 import humanfriendly
 import pandas as pd
 import snakemd
@@ -79,6 +80,11 @@ def write_rmarkdown_top_level_header(
         .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
         .report-header .meta-value.mono { font-family: Menlo, Consolas, monospace; font-weight: 500; }
         .report-header .meta-sub { font-size: 12px; color: #6c7a89; }
+        /* Secondary files: collapsible filters table */
+        .filters-dropdown { margin: 6px 0 20px 0; }
+        .filters-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
+        .filters-dropdown summary:hover { text-decoration: underline; }
+        .filters-table { width: auto; margin: 8px 0 0 0; font-size: 13px; }
         /* Horizontal navigation fixed to the top, built from the table of contents */
         #TOC {
           position: fixed; top: 0; left: 0; z-index: 1000;
@@ -935,9 +941,64 @@ def add_secondary_files_section(
         doc=doc,
         summary_df=secondary_files_df,
         section_name="secondary files",
-        intro_text=get_total_size_text("Total secondary data size", secondary_files_df["File Size (bytes)"].sum()),
+        intro_text=get_secondary_files_intro_text(
+            total_size_bytes=secondary_files_df["File Size (bytes)"].sum(),
+            workflow_filters=get_workflow_filters(),
+        ),
     )
 
+
+
+def get_workflow_filters() -> Dict[str, List[Dict[str, str]]]:
+    """
+    Get the workflow filters used for this package from the WORKFLOW_FILTERS_JSON env var.
+    Filters are keyed by workflow name, each a list of {"regex": ..., "description": ...} objects.
+    Returns an empty dict if no filters were used.
+    """
+    workflow_filters = json.loads(environ.get('WORKFLOW_FILTERS_JSON') or '{}')
+    # Drop workflows without any filters
+    return {
+        workflow_name: filter_list
+        for workflow_name, filter_list in (workflow_filters or {}).items()
+        if filter_list
+    }
+
+
+def get_secondary_files_intro_text(
+        total_size_bytes: int,
+        workflow_filters: Dict[str, List[Dict[str, str]]],
+) -> str:
+    """
+    Text shown below the Secondary Files header: the total secondary data size and,
+    if regex filters were used, a collapsible table with each workflow's filters (description + regex)
+    so the recipient knows why each file is included.
+    """
+    blocks = [get_total_size_text("Total secondary data size", total_size_bytes)]
+    if workflow_filters:
+        rows = [
+            "<tr>"
+            f"<td>{html.escape(workflow_name)}</td>"
+            f"<td>{html.escape(filter_iter_.get('description') or '')}</td>"
+            f"<td><code>{html.escape(filter_iter_['regex'])}</code></td>"
+            "</tr>"
+            for workflow_name, filter_list in workflow_filters.items()
+            for filter_iter_ in filter_list
+        ]
+        # No indentation in the html block, otherwise pandoc renders it as a code block
+        # Collapsed by default, clicking 'Filters applied' expands the table
+        blocks.append("\n".join([
+            '<details class="filters-dropdown">',
+            f"<summary>Filters applied ({len(rows)})</summary>",
+            '<table class="table table-condensed filters-table">',
+            "<thead><tr><th>Workflow</th><th>Description</th><th>Regex</th></tr></thead>",
+            "<tbody>",
+            *rows,
+            "</tbody>",
+            "</table>",
+            "</details>",
+        ]))
+    # Blank line between blocks so pandoc keeps them separate
+    return "\n\n".join(blocks)
 
 
 def generate_data_summary_report_template(job_id: str) -> None:
