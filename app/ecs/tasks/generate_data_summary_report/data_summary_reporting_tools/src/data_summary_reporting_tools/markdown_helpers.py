@@ -658,8 +658,13 @@ def add_secondary_file_summary_section(
         "Project ID",
         "Assay",
         "Type",
-        "Storage Class"
+        "Storage Class",
     ]
+    # Secondary files carry a size; sort the human-readable column by its hidden byte count
+    sort_by_column_map = None
+    if "File Size (bytes)" in summary_df.columns.tolist():
+        hidden_analyses_columns.append("File Size (bytes)")
+        sort_by_column_map = {"File Size": "File Size (bytes)"}
 
     # Add in our javascript chunk if 'Storage Class' is in the dataframe
     # Storage class is a hidden column, however we can use it to show if a file is in archive
@@ -732,6 +737,7 @@ def add_secondary_file_summary_section(
             caption=f"All {section_name} in the data package",
             hidden_columns=hidden_analyses_columns,
             js_chunk=js_chunk,
+            sort_by_column_map=sort_by_column_map,
         )
         return
 
@@ -759,6 +765,7 @@ def add_secondary_file_summary_section(
         caption=f"All {section_name} data in the data package",
         hidden_columns=hidden_analyses_columns,
         js_chunk=js_chunk,
+        sort_by_column_map=sort_by_column_map,
     )
 
     if not has_multiple_projects:
@@ -778,6 +785,7 @@ def add_secondary_file_summary_section(
                 caption=f"Secondary analysis data for libraries with assay: '{assay}' and type: '{type_}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
         return
 
@@ -807,6 +815,7 @@ def add_secondary_file_summary_section(
                 caption=f"{section_name.title()} for libraries in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
             continue
 
@@ -823,6 +832,7 @@ def add_secondary_file_summary_section(
             caption=f"{section_name} for libraries in project: '{project_id}'",
             hidden_columns=hidden_analyses_columns,
             js_chunk=js_chunk,
+            sort_by_column_map=sort_by_column_map,
         )
 
         # We have multiple assay / type combinations for this project (and multiple projects)
@@ -841,6 +851,7 @@ def add_secondary_file_summary_section(
                 caption=f"{section_name.title()} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
 
 

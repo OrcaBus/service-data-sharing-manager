@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pandas as pd
+import humanfriendly
 from pandera.typing import DataFrame
 
 from .miscell import get_portal_run_id_path_from_relative_path
@@ -209,6 +210,8 @@ def get_secondary_files_summary_df(
                     ),
                     ## Workaround until the filemanager is synced for the archive bucket
                     "Storage Class": series_iter_['storageClass'],
+                    # Raw byte count used to sort the 'File Size' column numerically (hidden column)
+                    "File Size (bytes)": int(series_iter_["size"]),
                 }),
                 axis="columns"
             ).groupby(
@@ -218,6 +221,7 @@ def get_secondary_files_summary_df(
                     "Portal Run ID",
                     "Relative Output Path",
                     "Storage Class",
+                    "File Size (bytes)",
                 ]
             ).agg(
                 library_id_list_str=pd.NamedAgg(column="library_id", aggfunc=lambda x: "__".join(sorted(list(set(list(x)))))),
@@ -240,6 +244,13 @@ def get_secondary_files_summary_df(
                     "assay_list_str": "Assay",
                     "type_list_str": "Type",
                 }
+            ).pipe(
+                # Human-readable size shown just before the relative output path (same order as the fastq table)
+                lambda df_: df_.insert(
+                    df_.columns.get_loc("Relative Output Path"),
+                    "File Size",
+                    df_["File Size (bytes)"].apply(humanfriendly.format_size)
+                ) or df_
             )
         )
     )
