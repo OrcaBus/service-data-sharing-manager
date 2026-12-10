@@ -150,6 +150,10 @@ export function buildApiInterfaceLambda(scope: Construct, props: LambdaApiFuncti
         id: 'AwsSolutions-IAM4',
         reason: 'We use the AWS Lambda Basic Execution Role',
       },
+      {
+        id: 'AwsSolutions-L1',
+        reason: 'Lambda runs on Python 3.14 and is not yet configured to use Python 3.15',
+      },
     ],
     true
   );
