@@ -1,9 +1,11 @@
 # Imports
 from datetime import datetime
+import html
 from os import environ
 from pathlib import Path
 from textwrap import dedent
 from typing import Optional, List, Union
+import humanfriendly
 import pandas as pd
 import snakemd
 from datetime import timezone
@@ -30,7 +32,9 @@ def convert_underscored_list(string: str) -> str:
 
 
 def write_rmarkdown_top_level_header(
-        doc: Document
+        doc: Document,
+        fastq_size_bytes: int = 0,
+        secondary_size_bytes: int = 0
 ):
     """
     We have a specific syntax needed to write the document header, this includes the rlibrary setup.
@@ -41,15 +45,13 @@ def write_rmarkdown_top_level_header(
     doc.add_raw(dedent(
         """
         ---
-        title: "__PACKAGING_SUMMARY_TITLE__"
-        subtitle: "Package ID: __PACKAGE_ID__"
+        pagetitle: "__PACKAGING_SUMMARY_TITLE__"
         toctitle: Contents
         output:
           html_document:
             toc: true
             toc_depth: 3
             toc_float: false
-        date: "__PACKAGING_DATE__"
         ---
 
         ```{r setup, include=FALSE}
@@ -60,6 +62,23 @@ def write_rmarkdown_top_level_header(
         library(DT)
         ```
         <style>
+        /* Report header card: package name, id, total size and date */
+        .report-header {
+          margin: 10px 0 25px 0; padding: 22px 26px;
+          border: 1px solid #e3e8ee; border-left: 5px solid #337ab7; border-radius: 6px;
+          background: linear-gradient(135deg, #f7fafd 0%, #ffffff 60%);
+        }
+        .report-header h1.report-title { margin: 0 0 16px 0; font-size: 30px; font-weight: 600; color: #1f2d3d; }
+        .report-header .report-meta { display: flex; flex-wrap: wrap; gap: 12px; }
+        .report-header .meta-item {
+          display: flex; align-items: center; gap: 10px;
+          padding: 8px 14px; background: #fff; border: 1px solid #e3e8ee; border-radius: 6px;
+        }
+        .report-header .meta-item .glyphicon { font-size: 18px; color: #337ab7; }
+        .report-header .meta-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #6c7a89; }
+        .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
+        .report-header .meta-value.mono { font-family: Menlo, Consolas, monospace; font-weight: 500; }
+        .report-header .meta-sub { font-size: 12px; color: #6c7a89; }
         /* Horizontal navigation fixed to the top, built from the table of contents */
         #TOC {
           position: fixed; top: 0; left: 0; z-index: 1000;
@@ -95,13 +114,28 @@ def write_rmarkdown_top_level_header(
         });
         </script>
 
+        <div class="report-header">
+        <h1 class="report-title">__PACKAGING_SUMMARY_TITLE__</h1>
+        <div class="report-meta">
+        <div class="meta-item"><span class="glyphicon glyphicon-tag"></span><div><div class="meta-label">Package ID</div><div class="meta-value mono">__PACKAGE_ID__</div></div></div>
+        <div class="meta-item"><span class="glyphicon glyphicon-hdd"></span><div><div class="meta-label">Total size</div><div class="meta-value">__TOTAL_PACKAGE_SIZE__</div><div class="meta-sub">FASTQs __FASTQ_SIZE__ &middot; Secondary __SECONDARY_SIZE__</div></div></div>
+        <div class="meta-item"><span class="glyphicon glyphicon-calendar"></span><div><div class="meta-label">Generated</div><div class="meta-value">__PACKAGING_DATE__</div></div></div>
+        </div>
+        </div>
+
         """
     ).replace(
-        "__PACKAGING_SUMMARY_TITLE__", environ['PACKAGE_NAME']
+        "__PACKAGING_SUMMARY_TITLE__", html.escape(environ['PACKAGE_NAME'])
     ).replace(
         "__PACKAGING_DATE__", datetime.now(timezone.utc).strftime("%Y-%m-%d")
     ).replace(
-        "__PACKAGE_ID__", environ['JOB_ID']
+        "__PACKAGE_ID__", html.escape(environ['JOB_ID'])
+    ).replace(
+        "__TOTAL_PACKAGE_SIZE__", humanfriendly.format_size(int(fastq_size_bytes) + int(secondary_size_bytes))
+    ).replace(
+        "__FASTQ_SIZE__", humanfriendly.format_size(int(fastq_size_bytes))
+    ).replace(
+        "__SECONDARY_SIZE__", humanfriendly.format_size(int(secondary_size_bytes))
     ))
 
 
@@ -265,7 +299,8 @@ def write_rmarkdown_header(
         doc: Document,
         section_level: int,
         title: str,
-        add_tabset: bool = False
+        add_tabset: bool = False,
+        intro_text: Optional[str] = None
 ):
     """
     Write the header for the RMarkdown document.
@@ -273,6 +308,7 @@ def write_rmarkdown_header(
     :param section_level:
     :param title:
     :param add_tabset:
+    :param intro_text: Optional markdown written directly below the header (above any tabs)
     :return:
     """
     doc.add_heading(
@@ -280,6 +316,15 @@ def write_rmarkdown_header(
         level=section_level
     )
     doc.add_raw("\n")
+    if intro_text:
+        doc.add_raw(intro_text + "\n")
+
+
+def get_total_size_text(label: str, size_bytes: int) -> str:
+    """
+    Markdown line showing a human-readable total size, e.g. '**Total FASTQ size:** 1.2 TB'
+    """
+    return f"**{label}:** {humanfriendly.format_size(int(size_bytes))}"
 
 
 def write_rmarkdown_table(
@@ -401,7 +446,8 @@ def add_summary_section(
         summary_df: Union[DataFrame[FastqSummaryModel], DataFrame[MetadataSummaryModel]],
         section_name: str = "summary",  # One of "Metadata" or "Fastq"
         hidden_columns: Optional[List[str]] = None,
-        sort_by_column_map: Optional[dict] = None
+        sort_by_column_map: Optional[dict] = None,
+        intro_text: Optional[str] = None
 ):
     """
     Add in the summary section to the document.
@@ -454,6 +500,7 @@ def add_summary_section(
         write_rmarkdown_header(
             doc,
             section_level=SECTION_LEVEL,
+            intro_text=intro_text,
             title=section_name.title(),
             add_tabset=False
         )
@@ -472,6 +519,7 @@ def add_summary_section(
     write_rmarkdown_header(
         doc,
         section_level=SECTION_LEVEL,
+        intro_text=intro_text,
         title=section_name.title(),
         add_tabset=True
     )
@@ -627,6 +675,7 @@ def add_fastqs_section(
         summary_df=fastq_df,
         section_name="fastq",
         hidden_columns=hidden_fastq_columns,
+        intro_text=get_total_size_text("Total FASTQs size", fastq_df["File Size (bytes)"].sum()),
         # Sort the human-readable 'File Size' column by its underlying byte count
         sort_by_column_map={"File Size": "File Size (bytes)"}
     )
@@ -636,6 +685,7 @@ def add_secondary_file_summary_section(
         doc: Document,
         summary_df: Union[DataFrame[AnalysisSummaryModel], DataFrame[SecondaryFileSummaryModel]],
         section_name: str = "summary",  # One of "secondary analyses" or "secondary files"
+        intro_text: Optional[str] = None
 ):
     """
     Add in the secondary file summary section to the document.
@@ -728,6 +778,7 @@ def add_secondary_file_summary_section(
         write_rmarkdown_header(
             doc,
             section_level=SECTION_LEVEL,
+            intro_text=intro_text,
             title=section_name.title(),
             add_tabset=False
         )
@@ -747,6 +798,7 @@ def add_secondary_file_summary_section(
     write_rmarkdown_header(
         doc,
         section_level=SECTION_LEVEL,
+        intro_text=intro_text,
         title=section_name.title(),
         # We only add a tabset if we don't have multiple projects or assay / type combinations
         # And instead split by project id first and then split by assay / type
@@ -883,6 +935,7 @@ def add_secondary_files_section(
         doc=doc,
         summary_df=secondary_files_df,
         section_name="secondary files",
+        intro_text=get_total_size_text("Total secondary data size", secondary_files_df["File Size (bytes)"].sum()),
     )
 
 
@@ -933,7 +986,18 @@ def generate_data_summary_report_template(job_id: str) -> None:
 
     # Initialise snake doc
     doc = snakemd.new_doc()
-    write_rmarkdown_top_level_header(doc)
+    # Header card shows the total package size (fastqs + secondary files) with a breakdown
+    write_rmarkdown_top_level_header(
+        doc,
+        fastq_size_bytes=(
+            int(fastq_summary_df["File Size (bytes)"].sum())
+            if fastq_summary_df is not None else 0
+        ),
+        secondary_size_bytes=(
+            int(secondary_files_summary_df["File Size (bytes)"].sum())
+            if secondary_files_summary_df is not None else 0
+        ),
+    )
 
     # Warning banners (shown at the top of the report, before any section) --------
     # Warn if the package contains data from more than one project
