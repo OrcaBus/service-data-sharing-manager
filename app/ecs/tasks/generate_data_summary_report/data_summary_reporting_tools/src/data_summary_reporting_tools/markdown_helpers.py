@@ -769,8 +769,20 @@ def add_secondary_file_summary_section(
     if summary_df is None:
         return
 
+    # Display columns for external recipients:
+    # 'Workflow' combines name and version, e.g. 'dragen-wgts-dna (4.4.4)', and 'Library ID' follows it
+    # so recipients can map rows to their own ids. 'Workflow Name' and 'Workflow Version' are kept as
+    # hidden columns, they can still be shown with 'Column visibility' (and are in the CSV export).
+    summary_df = summary_df.copy()
+    summary_df.insert(
+        0, "Workflow",
+        summary_df["Workflow Name"].astype(str) + " (" + summary_df["Workflow Version"].astype(str) + ")"
+    )
+    summary_df.insert(1, "Library ID", summary_df.pop("Library ID").str.replace("__", ", "))
+
     hidden_analyses_columns = [
-        "Library ID",
+        "Workflow Name",
+        "Workflow Version",
         "Sample ID",
         "External Sample ID",
         "Subject ID",
