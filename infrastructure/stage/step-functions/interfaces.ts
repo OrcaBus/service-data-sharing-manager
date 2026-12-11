@@ -39,6 +39,7 @@ export const lambdasInStepFunctions: Record<StepFunctionsName, LambdaName[]> = {
     'getFileAndRelativePathFromS3AttributeId',
     'listPortalRunIdsInLibrary',
     'getWorkflowFromPortalRunId',
+    'checkWorkflowRunLibrariesInPackage',
     'getFilesListFromPortalRunId',
     'getFilesAndRelativePathsFromS3AttributeIds',
     'updatePackagingJobApi',

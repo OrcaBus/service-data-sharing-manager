@@ -4,6 +4,7 @@ import { ITableV2 } from 'aws-cdk-lib/aws-dynamodb';
 import { IBucket } from 'aws-cdk-lib/aws-s3';
 
 export type LambdaName =
+  | 'checkWorkflowRunLibrariesInPackage'
   | 'createCsvForS3StepsCopy'
   | 'createScriptFromPresignedUrlsList'
   | 'generatePresignedUrlsForDataObjects'
@@ -39,6 +40,7 @@ export type LambdaName =
   | 'taskTokenHeartbeat';
 
 export const lambdaNameList: LambdaName[] = [
+  'checkWorkflowRunLibrariesInPackage',
   'createCsvForS3StepsCopy',
   'createScriptFromPresignedUrlsList',
   'generatePresignedUrlsForDataObjects',
@@ -89,6 +91,11 @@ export interface Requirements {
 }
 
 export const lambdaRequirementsMap: { [key in LambdaName]: Requirements } = {
+  checkWorkflowRunLibrariesInPackage: {
+    needsDataSharingToolsLayer: true,
+    needsOrcabusApiToolsLayer: true,
+    needsDbPermissions: true,
+  },
   createCsvForS3StepsCopy: {
     needsStepsS3UploadPermissions: true,
   },
