@@ -326,6 +326,17 @@ def get_ora_decompression_dropdown() -> str:
     )
 
 
+def get_section_title(section_name: str) -> str:
+    """
+    Title case a section name, but keep acronyms such as 'FASTQ' in upper case
+    ('fastq'.title() would give 'Fastq').
+    """
+    return " ".join(
+        word if word.isupper() else word.title()
+        for word in section_name.split(" ")
+    )
+
+
 def write_rmarkdown_header(
         doc: Document,
         section_level: int,
@@ -475,7 +486,7 @@ def write_rmarkdown_table(
 def add_summary_section(
         doc: Document,
         summary_df: Union[DataFrame[FastqSummaryModel], DataFrame[MetadataSummaryModel]],
-        section_name: str = "summary",  # One of "Metadata" or "Fastq"
+        section_name: str = "summary",  # One of "metadata" or "FASTQ"
         hidden_columns: Optional[List[str]] = None,
         sort_by_column_map: Optional[dict] = None,
         intro_text: Optional[str] = None
@@ -532,7 +543,7 @@ def add_summary_section(
             doc,
             section_level=SECTION_LEVEL,
             intro_text=intro_text,
-            title=section_name.title(),
+            title=get_section_title(section_name),
             add_tabset=False
         )
         write_rmarkdown_table(
@@ -551,7 +562,7 @@ def add_summary_section(
         doc,
         section_level=SECTION_LEVEL,
         intro_text=intro_text,
-        title=section_name.title(),
+        title=get_section_title(section_name),
         add_tabset=True
     )
     # Write the metadata for 'all'
@@ -614,7 +625,7 @@ def add_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=project_df,
-                caption=f"{section_name.title()} for libraries in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries in project: '{project_id}'",
                 hidden_columns=hidden_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
@@ -650,7 +661,7 @@ def add_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=assay_type_df,
-                caption=f"{section_name.title()} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
                 hidden_columns=hidden_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
@@ -704,7 +715,7 @@ def add_fastqs_section(
     add_summary_section(
         doc=doc,
         summary_df=fastq_df,
-        section_name="fastq",
+        section_name="FASTQ",
         hidden_columns=hidden_fastq_columns,
         intro_text="\n\n".join(
             [get_total_size_text("Total FASTQs size", fastq_df["File Size (bytes)"].sum())]
@@ -814,7 +825,7 @@ def add_secondary_file_summary_section(
             doc,
             section_level=SECTION_LEVEL,
             intro_text=intro_text,
-            title=section_name.title(),
+            title=get_section_title(section_name),
             add_tabset=False
         )
         write_rmarkdown_table(
@@ -834,7 +845,7 @@ def add_secondary_file_summary_section(
         doc,
         section_level=SECTION_LEVEL,
         intro_text=intro_text,
-        title=section_name.title(),
+        title=get_section_title(section_name),
         # We only add a tabset if we don't have multiple projects or assay / type combinations
         # And instead split by project id first and then split by assay / type
         add_tabset=(not ( has_multiple_projects and has_multiple_assay_type_combinations))
@@ -899,7 +910,7 @@ def add_secondary_file_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=project_df,
-                caption=f"{section_name.title()} for libraries in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
@@ -935,7 +946,7 @@ def add_secondary_file_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=assay_type_df,
-                caption=f"{section_name.title()} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
