@@ -256,6 +256,8 @@ class SecondaryFileSummaryModel(pa.DataFrameModel):
     workflow_version: str = pa.Field(alias='Workflow Version')
     portal_run_id: str = pa.Field(alias='Portal Run ID')
     relative_path: str = pa.Field(alias='Relative Output Path')
+    file_size: str = pa.Field(alias='File Size')
+    file_size_bytes: int = pa.Field(alias='File Size (bytes)')  # Hidden column, used to sort 'File Size' numerically
     # Additional fields for splitting data frames
     assay: Optional[str] = pa.Field(alias='Assay')  # Hidden column
     type_: str = pa.Field(alias='Type')  # Hidden column

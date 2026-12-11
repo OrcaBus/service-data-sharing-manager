@@ -1,9 +1,12 @@
 # Imports
 from datetime import datetime
+import html
+import json
 from os import environ
 from pathlib import Path
 from textwrap import dedent
-from typing import Optional, List, Union
+from typing import Optional, List, Union, Dict
+import humanfriendly
 import pandas as pd
 import snakemd
 from datetime import timezone
@@ -30,7 +33,10 @@ def convert_underscored_list(string: str) -> str:
 
 
 def write_rmarkdown_top_level_header(
-        doc: Document
+        doc: Document,
+        fastq_size_bytes: int = 0,
+        bam_size_bytes: int = 0,
+        secondary_size_bytes: int = 0
 ):
     """
     We have a specific syntax needed to write the document header, this includes the rlibrary setup.
@@ -41,15 +47,13 @@ def write_rmarkdown_top_level_header(
     doc.add_raw(dedent(
         """
         ---
-        title: "__PACKAGING_SUMMARY_TITLE__"
-        subtitle: "Package ID: __PACKAGE_ID__"
+        pagetitle: "__PACKAGING_SUMMARY_TITLE__"
         toctitle: Contents
         output:
           html_document:
             toc: true
             toc_depth: 3
-            toc_float: true
-        date: "__PACKAGING_DATE__"
+            toc_float: false
         ---
 
         ```{r setup, include=FALSE}
@@ -59,15 +63,115 @@ def write_rmarkdown_top_level_header(
         suppressMessages(library(tidyverse))
         library(DT)
         ```
+        <style>
+        /* Report header card: package name, id, total size and date */
+        .report-header {
+          margin: 10px 0 25px 0; padding: 22px 26px;
+          border: 1px solid #e3e8ee; border-radius: 6px;
+          background: #fff;
+        }
+        .report-header h1.report-title { margin: 0 0 16px 0; font-size: 30px; font-weight: 600; color: #1f2d3d; }
+        /* Two columns: package id + date on the left, total size + breakdown on the right */
+        .report-header .report-meta { display: flex; flex-wrap: wrap; row-gap: 16px; }
+        .report-header .meta-col { display: flex; flex-direction: column; gap: 14px; padding-right: 40px; }
+        .report-header .meta-col + .meta-col { padding-left: 40px; border-left: 1px solid #e3e8ee; }
+        .report-header .meta-item { display: flex; align-items: center; gap: 10px; }
+        .report-header .meta-item-top { align-items: flex-start; }
+        .report-header .meta-item-top .glyphicon { margin-top: 4px; }
+        .report-header .meta-item .glyphicon { font-size: 18px; color: #337ab7; }
+        .report-header .meta-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #6c7a89; }
+        .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
+        .report-header .meta-value.mono { font-family: Menlo, Consolas, monospace; font-weight: 500; }
+        .report-header .size-breakdown {
+          display: grid; grid-template-columns: auto auto; column-gap: 16px;
+          font-size: 12px; color: #6c7a89; margin-top: 8px;
+        }
+        .report-header .size-breakdown span:nth-child(even) { text-align: right; }
+        /* Collapsible blocks below section headers (filters table, ORA decompression) */
+        .report-dropdown { margin: 6px 0 20px 0; }
+        .report-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
+        .report-dropdown summary:hover { text-decoration: underline; }
+        .filters-table { width: auto; margin: 8px 0 0 0; font-size: 13px; }
+        /* Horizontal navigation fixed to the top, built from the table of contents */
+        #TOC {
+          position: fixed; top: 0; left: 0; z-index: 1000;
+          width: 100%; max-width: none; margin: 0; padding: 0;
+          background: #fff; border-bottom: 1px solid #ddd;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        /* Bottom space lets the last section scroll to the top when selected in the bar */
+        body { padding-top: 50px; padding-bottom: 40vh; }
+        /* Use most of the window width so tables have room (rmarkdown default is 940px) */
+        .main-container { max-width: 1400px; }
+        /* Keep section headings visible below the fixed bar when jumping to them */
+        .section { scroll-margin-top: 60px; }
+        #TOC > ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+        #TOC > ul > li { margin: 0; }
+        #TOC ul ul { display: none; }
+        #TOC a { display: block; padding: 8px 16px; color: #337ab7; text-decoration: none; border-radius: 0; }
+        #TOC a:hover { background: #eee; }
+        #TOC a.toc-active { background: #337ab7; color: #fff; }
+        </style>
+        <script>
+        // Highlight the TOC entry of the section currently in view
+        document.addEventListener('DOMContentLoaded', function () {
+          var links = Array.from(document.querySelectorAll('#TOC > ul > li > a'));
+          var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+          function update() {
+            var current = 0;
+            targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top <= 80) current = i; });
+            links.forEach(function (a, i) { a.classList.toggle('toc-active', i === current); });
+          }
+          window.addEventListener('scroll', update, { passive: true });
+          update();
+        });
+        </script>
+
+        <div class="report-header">
+        <h1 class="report-title">__PACKAGING_SUMMARY_TITLE__</h1>
+        <div class="report-meta">
+        <div class="meta-col">
+        <div class="meta-item"><span class="glyphicon glyphicon-tag"></span><div><div class="meta-label">Package ID</div><div class="meta-value mono">__PACKAGE_ID__</div></div></div>
+        <div class="meta-item"><span class="glyphicon glyphicon-calendar"></span><div><div class="meta-label">Generated</div><div class="meta-value">__PACKAGING_DATE__</div></div></div>
+        </div>
+        <div class="meta-col">
+        <div class="meta-item meta-item-top"><span class="glyphicon glyphicon-hdd"></span><div><div class="meta-label">Total size</div><div class="meta-value">__TOTAL_PACKAGE_SIZE__</div>__SIZE_BREAKDOWN__</div></div>
+        </div>
+        </div>
+        </div>
 
         """
     ).replace(
-        "__PACKAGING_SUMMARY_TITLE__", environ['PACKAGE_NAME']
+        "__PACKAGING_SUMMARY_TITLE__", escape_html_for_markdown(environ['PACKAGE_NAME'])
     ).replace(
         "__PACKAGING_DATE__", datetime.now(timezone.utc).strftime("%Y-%m-%d")
     ).replace(
-        "__PACKAGE_ID__", environ['JOB_ID']
+        "__PACKAGE_ID__", html.escape(environ['JOB_ID'])
+    ).replace(
+        "__TOTAL_PACKAGE_SIZE__", humanfriendly.format_size(int(fastq_size_bytes) + int(secondary_size_bytes))
+    ).replace(
+        "__SIZE_BREAKDOWN__", get_size_breakdown_text(fastq_size_bytes, bam_size_bytes, secondary_size_bytes)
     ))
+
+
+def get_size_breakdown_text(fastq_size_bytes: int, bam_size_bytes: int, secondary_size_bytes: int) -> str:
+    """
+    Breakdown shown below the total package size, one row per component with the sizes right-aligned:
+        FASTQs   824.92 GB
+        BAMs       7.05 TB
+        Other     27.66 GB
+    BAMs are part of the secondary data, they are shown separately since they are usually most of it.
+    The BAM row is only shown if the package contains BAM files.
+    """
+    rows = [("FASTQs", fastq_size_bytes)]
+    if bam_size_bytes:
+        rows += [("BAMs", bam_size_bytes), ("Other", int(secondary_size_bytes) - int(bam_size_bytes))]
+    else:
+        rows += [("Secondary", secondary_size_bytes)]
+    return '<div class="size-breakdown">' + "".join(
+        f"<span>{label}</span><span>{humanfriendly.format_size(int(size_bytes))}</span>"
+        for label, size_bytes in rows
+    ) + "</div>"
 
 
 def write_warning_banner(
@@ -162,11 +266,9 @@ def has_archived_files(*summary_dfs: Optional[pd.DataFrame]) -> bool:
     return False
 
 
-def write_ora_decompression_section(
-        doc: Document
-):
+def get_ora_decompression_dropdown() -> str:
     """
-    Write a section explaining how to decompress ORA-compressed FASTQ files.
+    Collapsible block (shown under the FASTQs header) explaining how to decompress ORA-compressed FASTQ files.
 
     ORA files can be streamed directly into the UMCCR orad docker container,
     which decompresses them back to raw FASTQ without writing intermediate files
@@ -174,18 +276,15 @@ def write_ora_decompression_section(
     variant, plus how to save the decompressed output.
 
     Only added to the report when the package contains ORA-compressed files.
+    Blank lines around the markdown let pandoc render it inside the html <details> block.
 
-    :param doc: The snakemd document to write to
     :return:
     """
-    write_rmarkdown_header(
-        doc,
-        section_level=SECTION_LEVEL,
-        title="Decompressing ORA files",
-        add_tabset=False
-    )
-    doc.add_raw(dedent(
+    return dedent(
         """
+        <details class="report-dropdown">
+        <summary>Decompressing ORA files</summary>
+
         This package contains ORA-compressed FASTQ files (`.fastq.ora`). Decompress
         them by streaming through the UMCCR `orad` docker image (multi-arch, reference
         data bundled) &mdash; no local install required:
@@ -221,16 +320,47 @@ def write_ora_decompression_section(
 
         Swap the trailing `| head` for `| gzip > R1_001.fastq.gz` to save the full
         decompressed output.
+
+        </details>
         """
-    ))
-    doc.add_raw("\n")
+    )
+
+
+# Characters pandoc may interpret as markdown (or as $...$ math) inside raw html blocks
+MARKDOWN_SPECIAL_CHARACTERS = "\\`*_{}[]()<>#+-.!|$^~"
+
+
+def escape_html_for_markdown(text: str) -> str:
+    """
+    Escape text placed inside raw html in the Rmd.
+    html.escape alone is not enough: pandoc still parses markdown around and inside the html,
+    so e.g. a regex like '\\.vcf\\.gz$' loses its backslashes and two '$' are read as inline math.
+    Html entities for the markdown special characters render as the literal characters.
+    """
+    # Escape character by character so the entities themselves ('&', '#', ';') are not escaped again
+    return "".join(
+        f"&#{ord(char)};" if char in MARKDOWN_SPECIAL_CHARACTERS or char in "&\"'" else char
+        for char in text
+    )
+
+
+def get_section_title(section_name: str) -> str:
+    """
+    Title case a section name, but keep acronyms such as 'FASTQ' in upper case
+    ('fastq'.title() would give 'Fastq').
+    """
+    return " ".join(
+        word if word.isupper() else word.title()
+        for word in section_name.split(" ")
+    )
 
 
 def write_rmarkdown_header(
         doc: Document,
         section_level: int,
         title: str,
-        add_tabset: bool = False
+        add_tabset: bool = False,
+        intro_text: Optional[str] = None
 ):
     """
     Write the header for the RMarkdown document.
@@ -238,6 +368,7 @@ def write_rmarkdown_header(
     :param section_level:
     :param title:
     :param add_tabset:
+    :param intro_text: Optional markdown written directly below the header (above any tabs)
     :return:
     """
     doc.add_heading(
@@ -245,6 +376,15 @@ def write_rmarkdown_header(
         level=section_level
     )
     doc.add_raw("\n")
+    if intro_text:
+        doc.add_raw(intro_text + "\n")
+
+
+def get_total_size_text(label: str, size_bytes: int) -> str:
+    """
+    Markdown line showing a human-readable total size, e.g. '**Total size:** 1.2 TB'
+    """
+    return f"**{label}:** {humanfriendly.format_size(int(size_bytes))}"
 
 
 def write_rmarkdown_table(
@@ -319,7 +459,11 @@ def write_rmarkdown_table(
             '{__file_path__}',
             show_col_types = FALSE
         ) %>%
+        # Explicit, sortable row number column in place of the (unsortable) row names.
+        # It sits at index 0 like the row names did, so the column indexes used below are unchanged
+        tibble::rowid_to_column("Row") %>%
         DT::datatable(
+            rownames=FALSE,
             extensions=c('Buttons', 'KeyTable'),
             #filter='top',
             caption=htmltools::tags$caption(
@@ -331,15 +475,17 @@ def write_rmarkdown_table(
                 pageLength=5,
                 scrollX=TRUE,
                 keys=TRUE,
-                lengthMenu = c(5, 10, 15, 20),
+                lengthMenu = list(c(5, 20, 100, -1), c('5', '20', '100', 'All')),
                 columnDefs = list(
+                    # Left-align the Row number column (DT right-aligns numeric columns by default)
+                    list(targets = 0, className = 'dt-left'),
                     list(
                         visible = FALSE,
                         searchable = TRUE,
                         targets = c({__hidden_column_targets__})
                     ){__order_data_defs__}
                 ),
-                buttons=c('copy', 'csv', 'excel', 'pdf', 'print', 'colvis'),
+                buttons=c('copy', 'csv', 'colvis'),
                 rowCallback = {__row_call_back__}
             )
         )
@@ -364,9 +510,10 @@ def write_rmarkdown_table(
 def add_summary_section(
         doc: Document,
         summary_df: Union[DataFrame[FastqSummaryModel], DataFrame[MetadataSummaryModel]],
-        section_name: str = "summary",  # One of "Metadata" or "Fastq"
+        section_name: str = "summary",  # One of "metadata" or "FASTQ"
         hidden_columns: Optional[List[str]] = None,
-        sort_by_column_map: Optional[dict] = None
+        sort_by_column_map: Optional[dict] = None,
+        intro_text: Optional[str] = None
 ):
     """
     Add in the summary section to the document.
@@ -419,7 +566,8 @@ def add_summary_section(
         write_rmarkdown_header(
             doc,
             section_level=SECTION_LEVEL,
-            title=section_name.title(),
+            intro_text=intro_text,
+            title=get_section_title(section_name),
             add_tabset=False
         )
         write_rmarkdown_table(
@@ -437,7 +585,8 @@ def add_summary_section(
     write_rmarkdown_header(
         doc,
         section_level=SECTION_LEVEL,
-        title=section_name.title(),
+        intro_text=intro_text,
+        title=get_section_title(section_name),
         add_tabset=True
     )
     # Write the metadata for 'all'
@@ -500,7 +649,7 @@ def add_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=project_df,
-                caption=f"{section_name.title()} for libraries in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries in project: '{project_id}'",
                 hidden_columns=hidden_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
@@ -536,7 +685,7 @@ def add_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=assay_type_df,
-                caption=f"{section_name.title()} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
                 hidden_columns=hidden_columns,
                 js_chunk=js_chunk,
                 sort_by_column_map=sort_by_column_map,
@@ -590,8 +739,13 @@ def add_fastqs_section(
     add_summary_section(
         doc=doc,
         summary_df=fastq_df,
-        section_name="fastq",
+        section_name="FASTQ",
         hidden_columns=hidden_fastq_columns,
+        intro_text="\n\n".join(
+            [get_total_size_text("Total size", fastq_df["File Size (bytes)"].sum())]
+            # Collapsible ORA decompression instructions if the package contains ORA files
+            + ([get_ora_decompression_dropdown()] if (fastq_df['Compression Format'] == 'ORA').any() else [])
+        ),
         # Sort the human-readable 'File Size' column by its underlying byte count
         sort_by_column_map={"File Size": "File Size (bytes)"}
     )
@@ -601,6 +755,7 @@ def add_secondary_file_summary_section(
         doc: Document,
         summary_df: Union[DataFrame[AnalysisSummaryModel], DataFrame[SecondaryFileSummaryModel]],
         section_name: str = "summary",  # One of "secondary analyses" or "secondary files"
+        intro_text: Optional[str] = None
 ):
     """
     Add in the secondary file summary section to the document.
@@ -614,8 +769,20 @@ def add_secondary_file_summary_section(
     if summary_df is None:
         return
 
+    # Display columns for external recipients:
+    # 'Workflow' combines name and version, e.g. 'dragen-wgts-dna (4.4.4)', and 'Library ID' follows it
+    # so recipients can map rows to their own ids. 'Workflow Name' and 'Workflow Version' are kept as
+    # hidden columns, they can still be shown with 'Column visibility' (and are in the CSV export).
+    summary_df = summary_df.copy()
+    summary_df.insert(
+        0, "Workflow",
+        summary_df["Workflow Name"].astype(str) + " (" + summary_df["Workflow Version"].astype(str) + ")"
+    )
+    summary_df.insert(1, "Library ID", summary_df.pop("Library ID").str.replace("__", ", "))
+
     hidden_analyses_columns = [
-        "Library ID",
+        "Workflow Name",
+        "Workflow Version",
         "Sample ID",
         "External Sample ID",
         "Subject ID",
@@ -623,8 +790,13 @@ def add_secondary_file_summary_section(
         "Project ID",
         "Assay",
         "Type",
-        "Storage Class"
+        "Storage Class",
     ]
+    # Secondary files carry a size; sort the human-readable column by its hidden byte count
+    sort_by_column_map = None
+    if "File Size (bytes)" in summary_df.columns.tolist():
+        hidden_analyses_columns.append("File Size (bytes)")
+        sort_by_column_map = {"File Size": "File Size (bytes)"}
 
     # Add in our javascript chunk if 'Storage Class' is in the dataframe
     # Storage class is a hidden column, however we can use it to show if a file is in archive
@@ -688,7 +860,8 @@ def add_secondary_file_summary_section(
         write_rmarkdown_header(
             doc,
             section_level=SECTION_LEVEL,
-            title=section_name.title(),
+            intro_text=intro_text,
+            title=get_section_title(section_name),
             add_tabset=False
         )
         write_rmarkdown_table(
@@ -697,6 +870,7 @@ def add_secondary_file_summary_section(
             caption=f"All {section_name} in the data package",
             hidden_columns=hidden_analyses_columns,
             js_chunk=js_chunk,
+            sort_by_column_map=sort_by_column_map,
         )
         return
 
@@ -706,7 +880,8 @@ def add_secondary_file_summary_section(
     write_rmarkdown_header(
         doc,
         section_level=SECTION_LEVEL,
-        title=section_name.title(),
+        intro_text=intro_text,
+        title=get_section_title(section_name),
         # We only add a tabset if we don't have multiple projects or assay / type combinations
         # And instead split by project id first and then split by assay / type
         add_tabset=(not ( has_multiple_projects and has_multiple_assay_type_combinations))
@@ -724,6 +899,7 @@ def add_secondary_file_summary_section(
         caption=f"All {section_name} data in the data package",
         hidden_columns=hidden_analyses_columns,
         js_chunk=js_chunk,
+        sort_by_column_map=sort_by_column_map,
     )
 
     if not has_multiple_projects:
@@ -743,6 +919,7 @@ def add_secondary_file_summary_section(
                 caption=f"Secondary analysis data for libraries with assay: '{assay}' and type: '{type_}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
         return
 
@@ -769,9 +946,10 @@ def add_secondary_file_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=project_df,
-                caption=f"{section_name.title()} for libraries in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
             continue
 
@@ -788,6 +966,7 @@ def add_secondary_file_summary_section(
             caption=f"{section_name} for libraries in project: '{project_id}'",
             hidden_columns=hidden_analyses_columns,
             js_chunk=js_chunk,
+            sort_by_column_map=sort_by_column_map,
         )
 
         # We have multiple assay / type combinations for this project (and multiple projects)
@@ -803,9 +982,10 @@ def add_secondary_file_summary_section(
             write_rmarkdown_table(
                 doc,
                 dataframe=assay_type_df,
-                caption=f"{section_name.title()} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
+                caption=f"{get_section_title(section_name)} for libraries with assay: '{assay}' and type: '{type_}' in project: '{project_id}'",
                 hidden_columns=hidden_analyses_columns,
                 js_chunk=js_chunk,
+                sort_by_column_map=sort_by_column_map,
             )
 
 
@@ -837,8 +1017,82 @@ def add_secondary_files_section(
         doc=doc,
         summary_df=secondary_files_df,
         section_name="secondary files",
+        intro_text=get_secondary_files_intro_text(
+            total_size_bytes=secondary_files_df["File Size (bytes)"].sum(),
+            bam_size_bytes=get_bam_size_bytes(secondary_files_df),
+            workflow_filters=get_workflow_filters(),
+        ),
     )
 
+
+
+def get_workflow_filters() -> Dict[str, List[Dict[str, str]]]:
+    """
+    Get the workflow filters used for this package from the WORKFLOW_FILTERS_JSON env var.
+    Filters are keyed by workflow name, each a list of {"regex": ..., "description": ...} objects.
+    Returns an empty dict if no filters were used.
+    """
+    workflow_filters = json.loads(environ.get('WORKFLOW_FILTERS_JSON') or '{}')
+    # Drop workflows without any filters
+    return {
+        workflow_name: filter_list
+        for workflow_name, filter_list in (workflow_filters or {}).items()
+        if filter_list
+    }
+
+
+def get_bam_size_bytes(secondary_files_df: Optional[pd.DataFrame]) -> int:
+    """
+    Total size of the BAM files (.bam, not the .bai index) in the secondary files
+    """
+    if secondary_files_df is None:
+        return 0
+    return int(secondary_files_df.loc[
+        secondary_files_df["Relative Output Path"].str.endswith(".bam"),
+        "File Size (bytes)"
+    ].sum())
+
+
+def get_secondary_files_intro_text(
+        total_size_bytes: int,
+        bam_size_bytes: int,
+        workflow_filters: Dict[str, List[Dict[str, str]]],
+) -> str:
+    """
+    Text shown below the Secondary Files header: the total secondary data size and,
+    if regex filters were used, a collapsible table with each workflow's filters (description + regex)
+    so the recipient knows why each file is included.
+    """
+    # e.g. 'Total size: 7.08 TB (BAMs: 7.05 TB)', the BAM part only if the package has BAM files
+    blocks = [
+        get_total_size_text("Total size", total_size_bytes)
+        + (f" (BAMs: {humanfriendly.format_size(bam_size_bytes)})" if bam_size_bytes else "")
+    ]
+    if workflow_filters:
+        rows = [
+            "<tr>"
+            f"<td>{escape_html_for_markdown(workflow_name)}</td>"
+            f"<td>{escape_html_for_markdown(filter_iter_.get('description') or '')}</td>"
+            f"<td><code>{escape_html_for_markdown(filter_iter_['regex'])}</code></td>"
+            "</tr>"
+            for workflow_name, filter_list in workflow_filters.items()
+            for filter_iter_ in filter_list
+        ]
+        # No indentation in the html block, otherwise pandoc renders it as a code block
+        # Collapsed by default, clicking 'Filters applied' expands the table
+        blocks.append("\n".join([
+            '<details class="report-dropdown">',
+            f"<summary>Filters applied ({len(rows)})</summary>",
+            '<table class="table table-condensed filters-table">',
+            "<thead><tr><th>Workflow</th><th>Description</th><th>Regex</th></tr></thead>",
+            "<tbody>",
+            *rows,
+            "</tbody>",
+            "</table>",
+            "</details>",
+        ]))
+    # Blank line between blocks so pandoc keeps them separate
+    return "\n\n".join(blocks)
 
 
 def generate_data_summary_report_template(job_id: str) -> None:
@@ -887,7 +1141,20 @@ def generate_data_summary_report_template(job_id: str) -> None:
 
     # Initialise snake doc
     doc = snakemd.new_doc()
-    write_rmarkdown_top_level_header(doc)
+    # Header card shows the total package size (fastqs + secondary files) with a breakdown
+    write_rmarkdown_top_level_header(
+        doc,
+        fastq_size_bytes=(
+            int(fastq_summary_df["File Size (bytes)"].sum())
+            if fastq_summary_df is not None else 0
+        ),
+        # BAM files (.bam, not the .bai index) are counted separately within the secondary data
+        bam_size_bytes=get_bam_size_bytes(secondary_files_summary_df),
+        secondary_size_bytes=(
+            int(secondary_files_summary_df["File Size (bytes)"].sum())
+            if secondary_files_summary_df is not None else 0
+        ),
+    )
 
     # Warning banners (shown at the top of the report, before any section) --------
     # Warn if the package contains data from more than one project
@@ -907,11 +1174,8 @@ def generate_data_summary_report_template(job_id: str) -> None:
 
     if fastq_summary_df is not None:
         # Add fastqs section to document
+        # (includes the collapsible ORA decompression instructions if the package contains ORA files)
         add_fastqs_section(doc, fastq_summary_df)
-
-        # Add the ORA decompression section if the package contains ORA files
-        if (fastq_summary_df['Compression Format'] == 'ORA').any():
-            write_ora_decompression_section(doc)
 
     if analyses_summary_df is not None:
         # Add analyses section to document
