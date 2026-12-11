@@ -35,6 +35,7 @@ def convert_underscored_list(string: str) -> str:
 def write_rmarkdown_top_level_header(
         doc: Document,
         fastq_size_bytes: int = 0,
+        bam_size_bytes: int = 0,
         secondary_size_bytes: int = 0
 ):
     """
@@ -70,13 +71,22 @@ def write_rmarkdown_top_level_header(
           background: #fff;
         }
         .report-header h1.report-title { margin: 0 0 16px 0; font-size: 30px; font-weight: 600; color: #1f2d3d; }
-        .report-header .report-meta { display: flex; flex-wrap: wrap; gap: 32px; }
+        /* Two columns: package id + date on the left, total size + breakdown on the right */
+        .report-header .report-meta { display: flex; flex-wrap: wrap; row-gap: 16px; }
+        .report-header .meta-col { display: flex; flex-direction: column; gap: 14px; padding-right: 40px; }
+        .report-header .meta-col + .meta-col { padding-left: 40px; border-left: 1px solid #e3e8ee; }
         .report-header .meta-item { display: flex; align-items: center; gap: 10px; }
+        .report-header .meta-item-top { align-items: flex-start; }
+        .report-header .meta-item-top .glyphicon { margin-top: 4px; }
         .report-header .meta-item .glyphicon { font-size: 18px; color: #337ab7; }
         .report-header .meta-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #6c7a89; }
         .report-header .meta-value { font-size: 15px; font-weight: 600; color: #1f2d3d; }
         .report-header .meta-value.mono { font-family: Menlo, Consolas, monospace; font-weight: 500; }
-        .report-header .meta-sub { font-size: 12px; color: #6c7a89; }
+        .report-header .size-breakdown {
+          display: grid; grid-template-columns: auto auto; column-gap: 16px;
+          font-size: 12px; color: #6c7a89; margin-top: 8px;
+        }
+        .report-header .size-breakdown span:nth-child(even) { text-align: right; }
         /* Collapsible blocks below section headers (filters table, ORA decompression) */
         .report-dropdown { margin: 6px 0 20px 0; }
         .report-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
@@ -120,9 +130,13 @@ def write_rmarkdown_top_level_header(
         <div class="report-header">
         <h1 class="report-title">__PACKAGING_SUMMARY_TITLE__</h1>
         <div class="report-meta">
+        <div class="meta-col">
         <div class="meta-item"><span class="glyphicon glyphicon-tag"></span><div><div class="meta-label">Package ID</div><div class="meta-value mono">__PACKAGE_ID__</div></div></div>
-        <div class="meta-item"><span class="glyphicon glyphicon-hdd"></span><div><div class="meta-label">Total size</div><div class="meta-value">__TOTAL_PACKAGE_SIZE__</div><div class="meta-sub">FASTQs __FASTQ_SIZE__ &middot; Secondary __SECONDARY_SIZE__</div></div></div>
         <div class="meta-item"><span class="glyphicon glyphicon-calendar"></span><div><div class="meta-label">Generated</div><div class="meta-value">__PACKAGING_DATE__</div></div></div>
+        </div>
+        <div class="meta-col">
+        <div class="meta-item meta-item-top"><span class="glyphicon glyphicon-hdd"></span><div><div class="meta-label">Total size</div><div class="meta-value">__TOTAL_PACKAGE_SIZE__</div>__SIZE_BREAKDOWN__</div></div>
+        </div>
         </div>
         </div>
 
@@ -136,10 +150,28 @@ def write_rmarkdown_top_level_header(
     ).replace(
         "__TOTAL_PACKAGE_SIZE__", humanfriendly.format_size(int(fastq_size_bytes) + int(secondary_size_bytes))
     ).replace(
-        "__FASTQ_SIZE__", humanfriendly.format_size(int(fastq_size_bytes))
-    ).replace(
-        "__SECONDARY_SIZE__", humanfriendly.format_size(int(secondary_size_bytes))
+        "__SIZE_BREAKDOWN__", get_size_breakdown_text(fastq_size_bytes, bam_size_bytes, secondary_size_bytes)
     ))
+
+
+def get_size_breakdown_text(fastq_size_bytes: int, bam_size_bytes: int, secondary_size_bytes: int) -> str:
+    """
+    Breakdown shown below the total package size, one row per component with the sizes right-aligned:
+        FASTQs   824.92 GB
+        BAMs       7.05 TB
+        Other     27.66 GB
+    BAMs are part of the secondary data, they are shown separately since they are usually most of it.
+    The BAM row is only shown if the package contains BAM files.
+    """
+    rows = [("FASTQs", fastq_size_bytes)]
+    if bam_size_bytes:
+        rows += [("BAMs", bam_size_bytes), ("Other", int(secondary_size_bytes) - int(bam_size_bytes))]
+    else:
+        rows += [("Secondary", secondary_size_bytes)]
+    return '<div class="size-breakdown">' + "".join(
+        f"<span>{label}</span><span>{humanfriendly.format_size(int(size_bytes))}</span>"
+        for label, size_bytes in rows
+    ) + "</div>"
 
 
 def write_warning_banner(
@@ -1050,6 +1082,14 @@ def generate_data_summary_report_template(job_id: str) -> None:
         fastq_size_bytes=(
             int(fastq_summary_df["File Size (bytes)"].sum())
             if fastq_summary_df is not None else 0
+        ),
+        # BAM files (.bam, not the .bai index) are counted separately within the secondary data
+        bam_size_bytes=(
+            int(secondary_files_summary_df.loc[
+                secondary_files_summary_df["Relative Output Path"].str.endswith(".bam"),
+                "File Size (bytes)"
+            ].sum())
+            if secondary_files_summary_df is not None else 0
         ),
         secondary_size_bytes=(
             int(secondary_files_summary_df["File Size (bytes)"].sum())
