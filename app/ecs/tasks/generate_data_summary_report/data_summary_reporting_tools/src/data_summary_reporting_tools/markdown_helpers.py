@@ -142,7 +142,7 @@ def write_rmarkdown_top_level_header(
 
         """
     ).replace(
-        "__PACKAGING_SUMMARY_TITLE__", html.escape(environ['PACKAGE_NAME'])
+        "__PACKAGING_SUMMARY_TITLE__", escape_html_for_markdown(environ['PACKAGE_NAME'])
     ).replace(
         "__PACKAGING_DATE__", datetime.now(timezone.utc).strftime("%Y-%m-%d")
     ).replace(
@@ -323,6 +323,24 @@ def get_ora_decompression_dropdown() -> str:
 
         </details>
         """
+    )
+
+
+# Characters pandoc may interpret as markdown (or as $...$ math) inside raw html blocks
+MARKDOWN_SPECIAL_CHARACTERS = "\\`*_{}[]()<>#+-.!|$^~"
+
+
+def escape_html_for_markdown(text: str) -> str:
+    """
+    Escape text placed inside raw html in the Rmd.
+    html.escape alone is not enough: pandoc still parses markdown around and inside the html,
+    so e.g. a regex like '\\.vcf\\.gz$' loses its backslashes and two '$' are read as inline math.
+    Html entities for the markdown special characters render as the literal characters.
+    """
+    # Escape character by character so the entities themselves ('&', '#', ';') are not escaped again
+    return "".join(
+        f"&#{ord(char)};" if char in MARKDOWN_SPECIAL_CHARACTERS or char in "&\"'" else char
+        for char in text
     )
 
 
@@ -1041,9 +1059,9 @@ def get_secondary_files_intro_text(
     if workflow_filters:
         rows = [
             "<tr>"
-            f"<td>{html.escape(workflow_name)}</td>"
-            f"<td>{html.escape(filter_iter_.get('description') or '')}</td>"
-            f"<td><code>{html.escape(filter_iter_['regex'])}</code></td>"
+            f"<td>{escape_html_for_markdown(workflow_name)}</td>"
+            f"<td>{escape_html_for_markdown(filter_iter_.get('description') or '')}</td>"
+            f"<td><code>{escape_html_for_markdown(filter_iter_['regex'])}</code></td>"
             "</tr>"
             for workflow_name, filter_list in workflow_filters.items()
             for filter_iter_ in filter_list
