@@ -441,7 +441,11 @@ def write_rmarkdown_table(
             '{__file_path__}',
             show_col_types = FALSE
         ) %>%
+        # Explicit, sortable row number column in place of the (unsortable) row names.
+        # It sits at index 0 like the row names did, so the column indexes used below are unchanged
+        tibble::rowid_to_column("Row") %>%
         DT::datatable(
+            rownames=FALSE,
             extensions=c('Buttons', 'KeyTable'),
             #filter='top',
             caption=htmltools::tags$caption(
@@ -455,6 +459,8 @@ def write_rmarkdown_table(
                 keys=TRUE,
                 lengthMenu = list(c(5, 20, 100, -1), c('5', '20', '100', 'All')),
                 columnDefs = list(
+                    # Left-align the Row number column (DT right-aligns numeric columns by default)
+                    list(targets = 0, className = 'dt-left'),
                     list(
                         visible = FALSE,
                         searchable = TRUE,
