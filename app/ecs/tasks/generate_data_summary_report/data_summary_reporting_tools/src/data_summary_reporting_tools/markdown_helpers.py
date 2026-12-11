@@ -461,7 +461,7 @@ def write_rmarkdown_table(
                         targets = c({__hidden_column_targets__})
                     ){__order_data_defs__}
                 ),
-                buttons=c('copy', 'csv', 'excel', 'pdf', 'print', 'colvis'),
+                buttons=c('copy', 'csv', 'colvis'),
                 rowCallback = {__row_call_back__}
             )
         )
