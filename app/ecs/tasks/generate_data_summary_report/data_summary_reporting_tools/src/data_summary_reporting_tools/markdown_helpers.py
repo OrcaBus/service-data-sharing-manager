@@ -453,7 +453,7 @@ def write_rmarkdown_table(
                 pageLength=5,
                 scrollX=TRUE,
                 keys=TRUE,
-                lengthMenu = c(5, 10, 15, 20),
+                lengthMenu = list(c(5, 20, 100, -1), c('5', '20', '100', 'All')),
                 columnDefs = list(
                     list(
                         visible = FALSE,
