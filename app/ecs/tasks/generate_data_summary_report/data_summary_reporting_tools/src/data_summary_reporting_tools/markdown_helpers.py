@@ -364,7 +364,7 @@ def write_rmarkdown_header(
 
 def get_total_size_text(label: str, size_bytes: int) -> str:
     """
-    Markdown line showing a human-readable total size, e.g. '**Total FASTQ size:** 1.2 TB'
+    Markdown line showing a human-readable total size, e.g. '**Total size:** 1.2 TB'
     """
     return f"**{label}:** {humanfriendly.format_size(int(size_bytes))}"
 
@@ -718,7 +718,7 @@ def add_fastqs_section(
         section_name="FASTQ",
         hidden_columns=hidden_fastq_columns,
         intro_text="\n\n".join(
-            [get_total_size_text("Total FASTQs size", fastq_df["File Size (bytes)"].sum())]
+            [get_total_size_text("Total size", fastq_df["File Size (bytes)"].sum())]
             # Collapsible ORA decompression instructions if the package contains ORA files
             + ([get_ora_decompression_dropdown()] if (fastq_df['Compression Format'] == 'ORA').any() else [])
         ),
@@ -983,6 +983,7 @@ def add_secondary_files_section(
         section_name="secondary files",
         intro_text=get_secondary_files_intro_text(
             total_size_bytes=secondary_files_df["File Size (bytes)"].sum(),
+            bam_size_bytes=get_bam_size_bytes(secondary_files_df),
             workflow_filters=get_workflow_filters(),
         ),
     )
@@ -1004,8 +1005,21 @@ def get_workflow_filters() -> Dict[str, List[Dict[str, str]]]:
     }
 
 
+def get_bam_size_bytes(secondary_files_df: Optional[pd.DataFrame]) -> int:
+    """
+    Total size of the BAM files (.bam, not the .bai index) in the secondary files
+    """
+    if secondary_files_df is None:
+        return 0
+    return int(secondary_files_df.loc[
+        secondary_files_df["Relative Output Path"].str.endswith(".bam"),
+        "File Size (bytes)"
+    ].sum())
+
+
 def get_secondary_files_intro_text(
         total_size_bytes: int,
+        bam_size_bytes: int,
         workflow_filters: Dict[str, List[Dict[str, str]]],
 ) -> str:
     """
@@ -1013,7 +1027,11 @@ def get_secondary_files_intro_text(
     if regex filters were used, a collapsible table with each workflow's filters (description + regex)
     so the recipient knows why each file is included.
     """
-    blocks = [get_total_size_text("Total secondary data size", total_size_bytes)]
+    # e.g. 'Total size: 7.08 TB (BAMs: 7.05 TB)', the BAM part only if the package has BAM files
+    blocks = [
+        get_total_size_text("Total size", total_size_bytes)
+        + (f" (BAMs: {humanfriendly.format_size(bam_size_bytes)})" if bam_size_bytes else "")
+    ]
     if workflow_filters:
         rows = [
             "<tr>"
@@ -1095,13 +1113,7 @@ def generate_data_summary_report_template(job_id: str) -> None:
             if fastq_summary_df is not None else 0
         ),
         # BAM files (.bam, not the .bai index) are counted separately within the secondary data
-        bam_size_bytes=(
-            int(secondary_files_summary_df.loc[
-                secondary_files_summary_df["Relative Output Path"].str.endswith(".bam"),
-                "File Size (bytes)"
-            ].sum())
-            if secondary_files_summary_df is not None else 0
-        ),
+        bam_size_bytes=get_bam_size_bytes(secondary_files_summary_df),
         secondary_size_bytes=(
             int(secondary_files_summary_df["File Size (bytes)"].sum())
             if secondary_files_summary_df is not None else 0
