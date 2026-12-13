@@ -191,7 +191,7 @@
           }
         }
       },
-      "Next": "Get Data",
+      "Next": "SecondaryAnalysis in DataTypes list",
       "Label": "Getlibraryobjectsfromlibraryidbatched",
       "MaxConcurrency": 1000,
       "ItemBatcher": {
@@ -204,6 +204,323 @@
         }
       },
       "Output": {}
+    },
+    "SecondaryAnalysis in DataTypes list": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Next": "Is Portal Run ID list set",
+          "Condition": "{% \"secondaryAnalysis\" in $dataTypeList %}",
+          "Comment": "SecondaryAnalysis in List"
+        }
+      ],
+      "Default": "Get Data"
+    },
+    "Is Portal Run ID list set": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Next": "Set PortalRunId Filtered env var",
+          "Condition": "{% $portalRunIdList ? true : false %}",
+          "Comment": "Portal Run ID List is set"
+        }
+      ],
+      "Default": "Query Library (workflow)"
+    },
+    "Set PortalRunId Filtered env var": {
+      "Type": "Pass",
+      "Next": "For each portal run id (batch)",
+      "Assign": {
+        "portalRunIdListFiltered": "{% $portalRunIdList %}"
+      }
+    },
+    "Query Library (workflow)": {
+      "Type": "Task",
+      "Arguments": {
+        "TableName": "{% $dynamoDbTableName %}",
+        "IndexName": "context-index",
+        "KeyConditionExpression": "#context = :sfn_library_gi",
+        "ExpressionAttributeNames": {
+          "#context": "context"
+        },
+        "ExpressionAttributeValues": {
+          ":sfn_library_gi": {
+            "S": "{% $dynamoDbLibraryGIValue %}"
+          }
+        }
+      },
+      "Resource": "arn:aws:states:::aws-sdk:dynamodb:query",
+      "Next": "Analysis Retrieval (for each library) (batched)",
+      "Output": {
+        "libraryOrcabusIdList": "{% [\n  $map($states.result.Items, function($item){\n     $item.id.S\n  }\n)\n] %}"
+      }
+    },
+    "Analysis Retrieval (for each library) (batched)": {
+      "Type": "Map",
+      "Items": "{% $states.input.libraryOrcabusIdList %}",
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "DISTRIBUTED",
+          "ExecutionType": "STANDARD"
+        },
+        "StartAt": "Set batch env vars (analysis retrieval)",
+        "States": {
+          "Set batch env vars (analysis retrieval)": {
+            "Type": "Pass",
+            "Next": "For each library (Analysis retrieval)",
+            "Assign": {
+              "portalRunIdExclusionListIter": "{% $states.input.BatchInput.portalRunIdExclusionListIter %}",
+              "secondaryAnalysisTypeListIter": "{% $states.input.BatchInput.secondaryAnalysisTypeListIter %}",
+              "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
+              "packagingJobIdIter": "{% $states.input.BatchInput.packagingJobIdIter %}",
+              "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}"
+            }
+          },
+          "For each library (Analysis retrieval)": {
+            "Type": "Map",
+            "Items": "{% $states.input.Items %}",
+            "ItemProcessor": {
+              "ProcessorConfig": {
+                "Mode": "INLINE"
+              },
+              "StartAt": "Get Library Map Iter Var (workflow)",
+              "States": {
+                "Get Library Map Iter Var (workflow)": {
+                  "Type": "Pass",
+                  "Assign": {
+                    "libraryOrcabusIdIter": "{% $states.input %}"
+                  },
+                  "Next": "Jitter Portal Run ID Retrieval"
+                },
+                "Jitter Portal Run ID Retrieval": {
+                  "Type": "Wait",
+                  "Seconds": "{% $round($totalItemLengthIter * $random()) + 1 %}",
+                  "Next": "Get Library (Workflow)"
+                },
+                "Get Library (Workflow)": {
+                  "Type": "Task",
+                  "Resource": "arn:aws:states:::dynamodb:getItem",
+                  "Arguments": {
+                    "TableName": "{% $dynamoDbTableNameIter %}",
+                    "Key": {
+                      "id": {
+                        "S": "{% $libraryOrcabusIdIter %}"
+                      },
+                      "job_id": {
+                        "S": "{% $packagingJobIdIter %}"
+                      }
+                    }
+                  },
+                  "Output": {
+                    "library": "{% $parse($states.result.Item.content.S) %}"
+                  },
+                  "Next": "List portal run id in library"
+                },
+                "List portal run id in library": {
+                  "Type": "Task",
+                  "Resource": "arn:aws:states:::lambda:invoke",
+                  "Arguments": {
+                    "FunctionName": "${__list_portal_run_ids_in_library_lambda_function_arn__}",
+                    "Payload": {
+                      "libraryObject": "{% $states.input.library %}",
+                      "portalRunIdExclusionList": "{% $portalRunIdExclusionListIter %}",
+                      "secondaryAnalysisTypeList": "{% $secondaryAnalysisTypeListIter %}"
+                    }
+                  },
+                  "Retry": [
+                    {
+                      "ErrorEquals": [
+                        "Lambda.ServiceException",
+                        "Lambda.AWSLambdaException",
+                        "Lambda.SdkClientException",
+                        "Lambda.TooManyRequestsException"
+                      ],
+                      "IntervalSeconds": 1,
+                      "MaxAttempts": 3,
+                      "BackoffRate": 2,
+                      "JitterStrategy": "FULL"
+                    }
+                  ],
+                  "End": true,
+                  "Output": {
+                    "portalRunIdList": "{% $states.result.Payload.portalRunIdList %}"
+                  }
+                }
+              }
+            },
+            "Output": {
+              "portalRunIdList": "{% /* https://stedi.link/bX861Om */\n[$distinct($reduce(\n  $map(\n    $states.result, \n    function($item){$item.portalRunIdList}\n  ), \n  $append\n))] %}"
+            },
+            "End": true
+          }
+        }
+      },
+      "Next": "For each portal run id (batch)",
+      "Assign": {
+        "portalRunIdListFiltered": "{% /* https://stedi.link/bX861Om */\n[$distinct($reduce(\n  $map(\n    $states.result, \n    function($item){$item.portalRunIdList}\n  ), \n  $append\n))] %}"
+      },
+      "Label": "AnalysisRetrievalforeachlibrarybatched",
+      "MaxConcurrency": 1000,
+      "ItemBatcher": {
+        "MaxItemsPerBatch": 10,
+        "BatchInput": {
+          "portalRunIdExclusionListIter": "{% $portalRunIdExclusionList %}",
+          "secondaryAnalysisTypeListIter": "{% $secondaryAnalysisTypeList %}",
+          "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
+          "packagingJobIdIter": "{% $packagingJobId %}",
+          "totalItemLengthIter": "{% $count($states.input.libraryOrcabusIdList) %}"
+        }
+      }
+    },
+    "For each portal run id (batch)": {
+      "Type": "Map",
+      "Items": "{% $portalRunIdListFiltered %}",
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "DISTRIBUTED",
+          "ExecutionType": "STANDARD"
+        },
+        "StartAt": "Set batch env vars (portal run id)",
+        "States": {
+          "Set batch env vars (portal run id)": {
+            "Type": "Pass",
+            "Next": "For each portal run id",
+            "Assign": {
+              "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
+              "packagingJobIdIter": "{% $states.input.BatchInput.packagingJobIdIter %}",
+              "dynamoDbWorkflowGIValueIter": "{% $states.input.BatchInput.dynamoDbWorkflowGIValueIter %}",
+              "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}"
+            }
+          },
+          "For each portal run id": {
+            "Type": "Map",
+            "ItemProcessor": {
+              "ProcessorConfig": {
+                "Mode": "INLINE"
+              },
+              "StartAt": "Get portal run id map iter var (workflow)",
+              "States": {
+                "Get portal run id map iter var (workflow)": {
+                  "Type": "Pass",
+                  "Assign": {
+                    "portalRunIdIter": "{% $states.input %}"
+                  },
+                  "Next": "Jitter Lambda (portal run id batch)"
+                },
+                "Jitter Lambda (portal run id batch)": {
+                  "Type": "Wait",
+                  "Seconds": "{% $round($totalItemLengthIter * $random()) + 1 %}",
+                  "Next": "Get workflow run id from portal run id"
+                },
+                "Get workflow run id from portal run id": {
+                  "Type": "Task",
+                  "Resource": "arn:aws:states:::lambda:invoke",
+                  "Arguments": {
+                    "FunctionName": "${__get_workflow_from_portal_run_id_lambda_function_arn__}",
+                    "Payload": {
+                      "portalRunId": "{% $portalRunIdIter %}"
+                    }
+                  },
+                  "Retry": [
+                    {
+                      "ErrorEquals": [
+                        "Lambda.ServiceException",
+                        "Lambda.AWSLambdaException",
+                        "Lambda.SdkClientException",
+                        "Lambda.TooManyRequestsException"
+                      ],
+                      "IntervalSeconds": 1,
+                      "MaxAttempts": 3,
+                      "BackoffRate": 2,
+                      "JitterStrategy": "FULL"
+                    }
+                  ],
+                  "Output": {
+                    "workflowRunObject": "{% $states.result.Payload.workflowRunObject %}"
+                  },
+                  "Next": "Put Workflow"
+                },
+                "Put Workflow": {
+                  "Type": "Task",
+                  "Resource": "arn:aws:states:::dynamodb:putItem",
+                  "Arguments": {
+                    "TableName": "{% $dynamoDbTableNameIter %}",
+                    "Item": {
+                      "id": {
+                        "S": "{% $states.input.workflowRunObject.orcabusId %}"
+                      },
+                      "job_id": {
+                        "S": "{% $packagingJobIdIter %}"
+                      },
+                      "context": {
+                        "S": "{% $dynamoDbWorkflowGIValueIter %}"
+                      },
+                      "content": {
+                        "S": "{% $string($states.input.workflowRunObject) %}"
+                      },
+                      "expire_at": {
+                        "N": "{% $string($round(($millis() + (30 * 24 * 60 * 60 * 1000)) / 1000)) %}"
+                      }
+                    }
+                  },
+                  "End": true,
+                  "Output": {}
+                }
+              }
+            },
+            "End": true,
+            "Items": "{% $states.input.Items %}"
+          }
+        }
+      },
+      "Next": "Check workflow run libraries in package",
+      "Label": "Foreachportalrunidbatch",
+      "ItemBatcher": {
+        "MaxItemsPerBatch": 10,
+        "BatchInput": {
+          "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
+          "packagingJobIdIter": "{% $packagingJobId %}",
+          "dynamoDbWorkflowGIValueIter": "{% $dynamoDbWorkflowGIValue %}",
+          "totalItemLengthIter": "{% $count($portalRunIdListFiltered) %}"
+        }
+      },
+      "Output": {},
+      "MaxConcurrency": 100
+    },
+    "Check workflow run libraries in package": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Arguments": {
+        "FunctionName": "${__check_workflow_run_libraries_in_package_lambda_function_arn__}",
+        "Payload": {
+          "packagingJobId": "{% $packagingJobId %}"
+        }
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 3,
+          "BackoffRate": 2,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Output": {},
+      "Next": "Get Data",
+      "Catch": [
+        {
+          "ErrorEquals": ["RunLibrariesNotInPackageError"],
+          "Next": "Update Job API (packaging complete)",
+          "Assign": {
+            "status": "FAILED"
+          }
+        }
+      ]
     },
     "Get Data": {
       "Type": "Parallel",
@@ -611,289 +928,18 @@
           }
         },
         {
-          "StartAt": "SecondaryAnalysis in DataTypes list",
+          "StartAt": "SecondaryAnalysis in DataTypes list (files)",
           "States": {
-            "SecondaryAnalysis in DataTypes list": {
+            "SecondaryAnalysis in DataTypes list (files)": {
               "Type": "Choice",
               "Choices": [
                 {
-                  "Next": "Is Portal Run ID list set",
+                  "Next": "Query Workflow",
                   "Condition": "{% \"secondaryAnalysis\" in $dataTypeList %}",
                   "Comment": "SecondaryAnalysis in List"
                 }
               ],
               "Default": "No Secondary Analysis to Share"
-            },
-            "Is Portal Run ID list set": {
-              "Type": "Choice",
-              "Choices": [
-                {
-                  "Next": "Set PortalRunId Filtered env var",
-                  "Condition": "{% $portalRunIdList ? true : false %}",
-                  "Comment": "Portal Run ID List is set"
-                }
-              ],
-              "Default": "Query Library (workflow)"
-            },
-            "Set PortalRunId Filtered env var": {
-              "Type": "Pass",
-              "Next": "For each portal run id (batch)",
-              "Assign": {
-                "portalRunIdListFiltered": "{% $portalRunIdList %}"
-              }
-            },
-            "Query Library (workflow)": {
-              "Type": "Task",
-              "Arguments": {
-                "TableName": "{% $dynamoDbTableName %}",
-                "IndexName": "context-index",
-                "KeyConditionExpression": "#context = :sfn_library_gi",
-                "ExpressionAttributeNames": {
-                  "#context": "context"
-                },
-                "ExpressionAttributeValues": {
-                  ":sfn_library_gi": {
-                    "S": "{% $dynamoDbLibraryGIValue %}"
-                  }
-                }
-              },
-              "Resource": "arn:aws:states:::aws-sdk:dynamodb:query",
-              "Next": "Analysis Retrieval (for each library) (batched)",
-              "Output": {
-                "libraryOrcabusIdList": "{% [\n  $map($states.result.Items, function($item){\n     $item.id.S\n  }\n)\n] %}"
-              }
-            },
-            "Analysis Retrieval (for each library) (batched)": {
-              "Type": "Map",
-              "Items": "{% $states.input.libraryOrcabusIdList %}",
-              "ItemProcessor": {
-                "ProcessorConfig": {
-                  "Mode": "DISTRIBUTED",
-                  "ExecutionType": "STANDARD"
-                },
-                "StartAt": "Set batch env vars (analysis retrieval)",
-                "States": {
-                  "Set batch env vars (analysis retrieval)": {
-                    "Type": "Pass",
-                    "Next": "For each library (Analysis retrieval)",
-                    "Assign": {
-                      "portalRunIdExclusionListIter": "{% $states.input.BatchInput.portalRunIdExclusionListIter %}",
-                      "secondaryAnalysisTypeListIter": "{% $states.input.BatchInput.secondaryAnalysisTypeListIter %}",
-                      "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
-                      "packagingJobIdIter": "{% $states.input.BatchInput.packagingJobIdIter %}",
-                      "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}"
-                    }
-                  },
-                  "For each library (Analysis retrieval)": {
-                    "Type": "Map",
-                    "Items": "{% $states.input.Items %}",
-                    "ItemProcessor": {
-                      "ProcessorConfig": {
-                        "Mode": "INLINE"
-                      },
-                      "StartAt": "Get Library Map Iter Var (workflow)",
-                      "States": {
-                        "Get Library Map Iter Var (workflow)": {
-                          "Type": "Pass",
-                          "Assign": {
-                            "libraryOrcabusIdIter": "{% $states.input %}"
-                          },
-                          "Next": "Jitter Portal Run ID Retrieval"
-                        },
-                        "Jitter Portal Run ID Retrieval": {
-                          "Type": "Wait",
-                          "Seconds": "{% $round($totalItemLengthIter * $random()) + 1 %}",
-                          "Next": "Get Library (Workflow)"
-                        },
-                        "Get Library (Workflow)": {
-                          "Type": "Task",
-                          "Resource": "arn:aws:states:::dynamodb:getItem",
-                          "Arguments": {
-                            "TableName": "{% $dynamoDbTableNameIter %}",
-                            "Key": {
-                              "id": {
-                                "S": "{% $libraryOrcabusIdIter %}"
-                              },
-                              "job_id": {
-                                "S": "{% $packagingJobIdIter %}"
-                              }
-                            }
-                          },
-                          "Output": {
-                            "library": "{% $parse($states.result.Item.content.S) %}"
-                          },
-                          "Next": "List portal run id in library"
-                        },
-                        "List portal run id in library": {
-                          "Type": "Task",
-                          "Resource": "arn:aws:states:::lambda:invoke",
-                          "Arguments": {
-                            "FunctionName": "${__list_portal_run_ids_in_library_lambda_function_arn__}",
-                            "Payload": {
-                              "libraryObject": "{% $states.input.library %}",
-                              "portalRunIdExclusionList": "{% $portalRunIdExclusionListIter %}",
-                              "secondaryAnalysisTypeList": "{% $secondaryAnalysisTypeListIter %}"
-                            }
-                          },
-                          "Retry": [
-                            {
-                              "ErrorEquals": [
-                                "Lambda.ServiceException",
-                                "Lambda.AWSLambdaException",
-                                "Lambda.SdkClientException",
-                                "Lambda.TooManyRequestsException"
-                              ],
-                              "IntervalSeconds": 1,
-                              "MaxAttempts": 3,
-                              "BackoffRate": 2,
-                              "JitterStrategy": "FULL"
-                            }
-                          ],
-                          "End": true,
-                          "Output": {
-                            "portalRunIdList": "{% $states.result.Payload.portalRunIdList %}"
-                          }
-                        }
-                      }
-                    },
-                    "Output": {
-                      "portalRunIdList": "{% /* https://stedi.link/bX861Om */\n[$distinct($reduce(\n  $map(\n    $states.result, \n    function($item){$item.portalRunIdList}\n  ), \n  $append\n))] %}"
-                    },
-                    "End": true
-                  }
-                }
-              },
-              "Next": "For each portal run id (batch)",
-              "Assign": {
-                "portalRunIdListFiltered": "{% /* https://stedi.link/bX861Om */\n[$distinct($reduce(\n  $map(\n    $states.result, \n    function($item){$item.portalRunIdList}\n  ), \n  $append\n))] %}"
-              },
-              "Label": "AnalysisRetrievalforeachlibrarybatched",
-              "MaxConcurrency": 1000,
-              "ItemBatcher": {
-                "MaxItemsPerBatch": 10,
-                "BatchInput": {
-                  "portalRunIdExclusionListIter": "{% $portalRunIdExclusionList %}",
-                  "secondaryAnalysisTypeListIter": "{% $secondaryAnalysisTypeList %}",
-                  "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
-                  "packagingJobIdIter": "{% $packagingJobId %}",
-                  "totalItemLengthIter": "{% $count($states.input.libraryOrcabusIdList) %}"
-                }
-              }
-            },
-            "For each portal run id (batch)": {
-              "Type": "Map",
-              "Items": "{% $portalRunIdListFiltered %}",
-              "ItemProcessor": {
-                "ProcessorConfig": {
-                  "Mode": "DISTRIBUTED",
-                  "ExecutionType": "STANDARD"
-                },
-                "StartAt": "Set batch env vars (portal run id)",
-                "States": {
-                  "Set batch env vars (portal run id)": {
-                    "Type": "Pass",
-                    "Next": "For each portal run id",
-                    "Assign": {
-                      "dynamoDbTableNameIter": "{% $states.input.BatchInput.dynamoDbTableNameIter %}",
-                      "packagingJobIdIter": "{% $states.input.BatchInput.packagingJobIdIter %}",
-                      "dynamoDbWorkflowGIValueIter": "{% $states.input.BatchInput.dynamoDbWorkflowGIValueIter %}",
-                      "totalItemLengthIter": "{% $states.input.BatchInput.totalItemLengthIter %}"
-                    }
-                  },
-                  "For each portal run id": {
-                    "Type": "Map",
-                    "ItemProcessor": {
-                      "ProcessorConfig": {
-                        "Mode": "INLINE"
-                      },
-                      "StartAt": "Get portal run id map iter var (workflow)",
-                      "States": {
-                        "Get portal run id map iter var (workflow)": {
-                          "Type": "Pass",
-                          "Assign": {
-                            "portalRunIdIter": "{% $states.input %}"
-                          },
-                          "Next": "Jitter Lambda (portal run id batch)"
-                        },
-                        "Jitter Lambda (portal run id batch)": {
-                          "Type": "Wait",
-                          "Seconds": "{% $round($totalItemLengthIter * $random()) + 1 %}",
-                          "Next": "Get workflow run id from portal run id"
-                        },
-                        "Get workflow run id from portal run id": {
-                          "Type": "Task",
-                          "Resource": "arn:aws:states:::lambda:invoke",
-                          "Arguments": {
-                            "FunctionName": "${__get_workflow_from_portal_run_id_lambda_function_arn__}",
-                            "Payload": {
-                              "portalRunId": "{% $portalRunIdIter %}"
-                            }
-                          },
-                          "Retry": [
-                            {
-                              "ErrorEquals": [
-                                "Lambda.ServiceException",
-                                "Lambda.AWSLambdaException",
-                                "Lambda.SdkClientException",
-                                "Lambda.TooManyRequestsException"
-                              ],
-                              "IntervalSeconds": 1,
-                              "MaxAttempts": 3,
-                              "BackoffRate": 2,
-                              "JitterStrategy": "FULL"
-                            }
-                          ],
-                          "Output": {
-                            "workflowRunObject": "{% $states.result.Payload.workflowRunObject %}"
-                          },
-                          "Next": "Put Workflow"
-                        },
-                        "Put Workflow": {
-                          "Type": "Task",
-                          "Resource": "arn:aws:states:::dynamodb:putItem",
-                          "Arguments": {
-                            "TableName": "{% $dynamoDbTableNameIter %}",
-                            "Item": {
-                              "id": {
-                                "S": "{% $states.input.workflowRunObject.orcabusId %}"
-                              },
-                              "job_id": {
-                                "S": "{% $packagingJobIdIter %}"
-                              },
-                              "context": {
-                                "S": "{% $dynamoDbWorkflowGIValueIter %}"
-                              },
-                              "content": {
-                                "S": "{% $string($states.input.workflowRunObject) %}"
-                              },
-                              "expire_at": {
-                                "N": "{% $string($round(($millis() + (30 * 24 * 60 * 60 * 1000)) / 1000)) %}"
-                              }
-                            }
-                          },
-                          "End": true,
-                          "Output": {}
-                        }
-                      }
-                    },
-                    "End": true,
-                    "Items": "{% $states.input.Items %}"
-                  }
-                }
-              },
-              "Next": "Query Workflow",
-              "Label": "Foreachportalrunidbatch",
-              "ItemBatcher": {
-                "MaxItemsPerBatch": 10,
-                "BatchInput": {
-                  "dynamoDbTableNameIter": "{% $dynamoDbTableName %}",
-                  "packagingJobIdIter": "{% $packagingJobId %}",
-                  "dynamoDbWorkflowGIValueIter": "{% $dynamoDbWorkflowGIValue %}",
-                  "totalItemLengthIter": "{% $count($portalRunIdListFiltered) %}"
-                }
-              },
-              "Output": {},
-              "MaxConcurrency": 100
             },
             "Query Workflow": {
               "Type": "Task",
