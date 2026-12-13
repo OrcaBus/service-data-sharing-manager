@@ -87,6 +87,16 @@ def write_rmarkdown_top_level_header(
           font-size: 12px; color: #6c7a89; margin-top: 8px;
         }
         .report-header .size-breakdown span:nth-child(even) { text-align: right; }
+        /* Classic tabs for split tables: grey inactive tabs, active tab joined to a bordered panel */
+        .nav-tabs { margin-top: 10px; }
+        .nav-tabs > li > a { background: #f5f5f5; color: #555; border: 1px solid #ddd; margin-right: 4px; }
+        .nav-tabs > li > a:hover { background: #eee; color: #333; }
+        /* No dotted focus box when a tab is clicked, keep it for keyboard navigation */
+        .nav-tabs > li > a:focus:not(:focus-visible) { outline: none; }
+        .nav-tabs > li.active > a, .nav-tabs > li.active > a:hover, .nav-tabs > li.active > a:focus {
+          background: #fff; color: #1f2d3d; font-weight: 600; border-bottom-color: transparent;
+        }
+        .tab-content { border: 1px solid #ddd; border-top: none; border-radius: 0 0 4px 4px; padding: 12px 15px; }
         /* Collapsible blocks below section headers (filters table, ORA decompression) */
         .report-dropdown { margin: 6px 0 20px 0; }
         .report-dropdown summary { cursor: pointer; color: #337ab7; font-weight: 600; font-size: 13px; }
@@ -372,7 +382,7 @@ def write_rmarkdown_header(
     :return:
     """
     doc.add_heading(
-        title + (" {.tabset .tabset-fade .tabset-pills}" if add_tabset else ""),
+        title + (" {.tabset .tabset-fade}" if add_tabset else ""),
         level=section_level
     )
     doc.add_raw("\n")
