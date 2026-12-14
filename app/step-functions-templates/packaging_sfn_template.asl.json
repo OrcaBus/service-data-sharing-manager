@@ -1240,6 +1240,10 @@
                 {
                   "Name": "DYNAMODB_INDEX_NAME",
                   "Value": "content"
+                },
+                {
+                  "Name": "WORKFLOW_FILTERS_JSON",
+                  "Value": "{% $string($workflowFilters) %}"
                 }
               ]
             }
